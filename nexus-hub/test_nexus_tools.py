@@ -149,6 +149,76 @@ class NexusToolsTestCase(unittest.TestCase):
         self.assertIn("Sin eventos", server.nexus_timeline(days=1))
 
 
+class TasksTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self._patch = mock.patch.object(server, "DB_PATH", Path(self.tmp.name) / "hub.db")
+        self._patch.start()
+        with server.db() as conn:
+            seed(conn)
+
+    def tearDown(self):
+        self._patch.stop()
+        self.tmp.cleanup()
+
+    def sesion(self, sid, ref, project, state, detail=""):
+        with server.db() as conn:
+            conn.execute("INSERT INTO task_sessions(session_id, ref, project, branch, state, "
+                         "detail, started_at, last_seen) VALUES (?,?,?,?,?,?,?,?)",
+                         (sid, ref, project, "rc_1234", state, detail, server.now(),
+                          server.now()))
+
+    def test_upsert_normaliza_ref_y_crea_en_entrada(self):
+        self.assertIn("creada", server.task_upsert("rc_1234", title="exportacion"))
+        tarea = json.loads(server.task_trace("RC-1234"))["tarea"]
+        self.assertEqual((tarea["ref"], tarea["status"]), ("RC-1234", "entrada"))
+
+    def test_upsert_rechaza_estado_y_proyecto_invalidos(self):
+        self.assertIn("status invalido", server.task_upsert("RC-1", status="enUAT"))
+        self.assertIn("no existe", server.task_upsert("RC-1", project="gamma"))
+
+    def test_traza_registra_estado_pedido_y_resolucion(self):
+        server.task_upsert("RC-1234", status="en_desarrollo", project="alpha")
+        server.task_upsert("RC-1234", needs_user="credencial del ambiente dev")
+        server.task_upsert("RC-1234", status="listo_dev", needs_user="", note="QA GO")
+        traza = json.loads(server.task_trace("RC-1234"))["traza"]
+        self.assertEqual([e["kind"] for e in traza],
+                         ["creada", "te_necesita", "estado", "resuelto", "nota"])
+        self.assertEqual(traza[2]["text"], "en_desarrollo -> listo_dev")
+
+    def test_upsert_sin_cambios_no_ensucia_la_traza(self):
+        server.task_upsert("RC-1234", status="en_desarrollo")
+        self.assertIn("sin cambios", server.task_upsert("RC-1234", status="en_desarrollo"))
+        self.assertEqual(len(json.loads(server.task_trace("RC-1234"))["traza"]), 1)
+
+    def test_list_cuenta_por_estado_y_junta_lo_que_espera_al_usuario(self):
+        server.task_upsert("RC-1", status="en_desarrollo", project="alpha")
+        server.task_upsert("RC-2", status="en_desarrollo", project="beta",
+                           needs_user="aprobar alcance")
+        server.task_upsert("RC-3", status="cerrado", project="alpha")
+        self.sesion("s1", "RC-1", "alpha", "esperando_te", "permiso para Bash")
+        self.sesion("s2", "", "beta", "esperando_te")
+        self.sesion("s3", "RC-1", "alpha", "cerrada")
+        out = json.loads(server.task_list())
+        self.assertEqual(out["por_estado"]["en_desarrollo"], 2)
+        self.assertEqual(out["por_estado"]["cerrado"], 1)
+        self.assertEqual({t["ref"] for t in out["tareas"]}, {"RC-1", "RC-2"})
+        rc1 = next(t for t in out["tareas"] if t["ref"] == "RC-1")
+        self.assertEqual([s["session_id"] for s in rc1["sesiones"]], ["s1"])
+        que = {(n["ref"], n["que"]) for n in out["te_necesitan"]}
+        self.assertEqual(que, {("RC-1", "permiso para Bash"), ("RC-2", "aprobar alcance"),
+                               ("", "sesion esperando respuesta")})
+
+    def test_list_filtra_por_proyecto_de_la_sesion(self):
+        server.task_upsert("RC-1", status="en_desarrollo", project="alpha")
+        self.sesion("s1", "RC-1", "beta", "trabajando")
+        refs = {t["ref"] for t in json.loads(server.task_list(project="beta"))["tareas"]}
+        self.assertEqual(refs, {"RC-1"})
+
+    def test_trace_de_tarea_inexistente(self):
+        self.assertIn("no existe", server.task_trace("RC-999"))
+
+
 class RepoHeadStdioTestCase(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt" and shutil.which("node"), "requiere Windows y node")
     def test_repo_head_no_se_bloquea_con_lector_de_stdin_pendiente(self):

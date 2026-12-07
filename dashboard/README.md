@@ -3,7 +3,29 @@
 Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) en
 **solo lectura** y muestra el estado de orquestación de Nexus:
 
-- 📊 **Métricas** globales — proyectos, capacidades, interacciones, features coordinadas.
+- 📊 **Métricas** globales — tareas abiertas, lo que te necesita, requerimientos abiertos,
+  pendientes.
+- 🗂️ **Tareas** (pestaña por defecto, `#tareas`) — tablero en vivo desde `tasks` y
+  `task_sessions`:
+  - **Te necesitan:** tareas con `needs_user` y sesiones esperando permiso o respuesta.
+  - **Tareas:** conteo por estado (`entrada → en_desarrollo → listo_dev → en_uat →
+    listo_prod → cerrado`) y, por tarea, cada sesión con proyecto, rama, estado y última
+    actividad. Si una sesión no da señales hace más de 12 h, figura como "sin señal".
+  - **Sesiones sin tarea.**
+
+  Los datos los escribe el hook `observer/task_tracker.py`, y las tools `task_upsert`,
+  `task_list` y `task_trace` del MCP. Render y agrupación en `tareas.py`.
+- ✅ **Pendientes (to-do)** — todo handoff `pending` + todo `set_state` con `[PEND]`, con
+  el proyecto al que le toca mover.
+- 🧵 **Requerimientos y su recorrido** — agrupa handoffs, estados, consultas y sesiones por
+  el `RC-xxxx` que aparezca en el texto, con el flujo entre proyectos
+  (`A → B → A → C`) y la cronología completa.
+- 🔎 **Filtro** transversal — buscador de texto + proyecto + "solo abiertos", aplica a la
+  pestaña activa y se recuerda en `localStorage`.
+
+Organizado en **5 pestañas** (`#tareas`, `#todo`, `#req`, `#mapa`, `#act`; la pestaña queda en el hash,
+así que el link es compartible) con paleta naranjo `#F5821F` y navy
+`#1D2233`, cabeceras de tabla navy y barra naranja por sección. Tema claro/oscuro automático.
 - 🕸️ **Grafo** de dependencias e interacciones entre proyectos (SVG, layout circular).
 - 🧭 **Ruteo resuelto** — qué consume cada proyecto y quién lo provee.
 - 🔌 **Capacidades por proyecto** — provee / consume.
@@ -36,3 +58,8 @@ cambia, sin recargar a ciegas.
 - Abre la BD con `mode=ro` (solo lectura): nunca escribe en el hub.
 - Escucha solo en `127.0.0.1` (no expuesto a la red).
 - Tema claro/oscuro automático según el sistema (`prefers-color-scheme`).
+- La trazabilidad vive en `tickets.py` (agrupación + render). Autochequeo:
+  `python dashboard\tickets.py`.
+- El ticket se detecta con `RC[-_ ]?\d{3,5}` sobre el `stage`/payload del handoff, la clave
+  y el valor de `set_state`, el `intent` de la interacción y la rama de la sesión. Para que
+  un requerimiento aparezca completo, basta nombrar el RC en esos campos.

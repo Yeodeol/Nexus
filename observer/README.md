@@ -11,6 +11,13 @@ Dos hooks de Claude Code que cierran el ciclo de memoria del hub:
   proyecto: últimas sesiones resumidas, handoffs pendientes y mensajes sin leer. Es el
   `nexus_boot` automático. Se apaga con `inject_context: false`.
 
+- **`task_tracker.py` (SessionStart, UserPromptSubmit, Notification, Stop, SessionEnd):**
+  alimenta el **tablero de tareas** en vivo. Por cada evento deja en `task_sessions` qué
+  sesión trabaja en qué proyecto y rama y en qué estado está (`abierta`, `trabajando`,
+  `esperando_te`, `en_pausa`, `cerrada`). Saca la tarea (`RC-xxxx`, `HDA-xxxx`) de la rama,
+  de la carpeta del worktree o, si no hay, del **primer** pedido de la sesión. Si la tarea
+  no existe la crea en `en_desarrollo`, y deja la traza en `task_events`.
+
 Idea adaptada de [claude-mem](https://github.com/thedotmack/claude-mem) (captura por
 hooks), implementada al estilo Nexus: stdlib puro, una sola base (`hub.db`), sin
 daemon extra ni base vectorial.
@@ -38,6 +45,19 @@ daemon extra ni base vectorial.
 La inyección de SessionStart es opcional: si solo quieres capturar, registra solo el
 `SessionEnd`.
 
+Tablero de tareas: agregar `task_tracker.py` a **SessionStart, UserPromptSubmit,
+Notification, Stop y SessionEnd** (cada uno en la lista `hooks` del evento, junto a los que
+ya estén). Usar este comando **con guarda**, no `python "<ruta>"` a secas:
+
+```json
+{"type": "command",
+ "command": "python -c \"import os,runpy;p='C:/ruta/al/repo/observer/task_tracker.py';os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\""}
+```
+
+Si el checkout del repo queda en una rama sin el archivo, `python "<ruta>"` sale con código
+2, y en `UserPromptSubmit` y `Stop` ese código **bloquea** el prompt o el cierre del turno en
+todas las sesiones. Con la guarda, el hook sale con 0.
+
 ## Config (`observer/config.json`, gitignored)
 
 | Clave | Default | Qué hace |
@@ -49,6 +69,7 @@ La inyección de SessionStart es opcional: si solo quieres capturar, registra so
 | `inject_context` | `true` | Activa/apaga la inyección de SessionStart. |
 | `inject_max_chars` | `1200` | Presupuesto duro del bloque inyectado (~300 tokens). |
 | `inject_observations` | `3` | Cuántas sesiones recientes se muestran. |
+| `ticket_prefixes` | `["RC", "HDA"]` | Prefijos de ticket que `task_tracker.py` reconoce en rama, carpeta y primer pedido. |
 
 ## Guardas
 
@@ -64,7 +85,7 @@ La inyección de SessionStart es opcional: si solo quieres capturar, registra so
 ```powershell
 python observer/session_observer.py --transcript "<ruta a un .jsonl de ~/.claude/projects/...>" --cwd "<raiz del proyecto>" --session-id prueba
 python observer/session_context.py --cwd "<raiz del proyecto>"
-python -m unittest observer.test_session_observer observer.test_session_context -v
+python -m unittest observer.test_session_observer observer.test_session_context observer.test_task_tracker -v
 ```
 
 Ver lo capturado: tool `list_observations` del MCP `nexus-hub` (requiere desplegar +

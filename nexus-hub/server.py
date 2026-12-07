@@ -23,6 +23,7 @@ mcp = FastMCP("nexus-hub")
 VALID_KINDS = ("provides", "consumes")
 VALID_BRANCH_TYPES = ("feature", "fix", "hotfix", "spike")
 VALID_BRANCH_STATES = ("planned", "created", "committed", "pushed", "pr-open", "merged")
+VALID_TASK_STATUS = ("entrada", "en_desarrollo", "listo_dev", "en_uat", "listo_prod", "cerrado")
 
 
 def db():
@@ -149,6 +150,35 @@ def db():
         conn.execute("ALTER TABLE observations ADD COLUMN transcript_path TEXT DEFAULT ''")
     except sqlite3.OperationalError:
         pass
+    conn.execute("""CREATE TABLE IF NOT EXISTS tasks (
+        ref TEXT PRIMARY KEY,
+        title TEXT DEFAULT '',
+        project TEXT DEFAULT '',
+        source TEXT DEFAULT '',
+        status TEXT DEFAULT 'entrada',
+        needs_user TEXT DEFAULT '',
+        created_at TEXT,
+        updated_at TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS task_sessions (
+        session_id TEXT PRIMARY KEY,
+        ref TEXT DEFAULT '',
+        project TEXT DEFAULT '',
+        cwd TEXT DEFAULT '',
+        branch TEXT DEFAULT '',
+        state TEXT DEFAULT '',
+        detail TEXT DEFAULT '',
+        started_at TEXT,
+        last_seen TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS task_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ref TEXT NOT NULL,
+        kind TEXT DEFAULT 'nota',
+        text TEXT DEFAULT '',
+        session_id TEXT DEFAULT '',
+        created_at TEXT
+    )""")
     return conn
 
 
@@ -1173,6 +1203,135 @@ def list_auto_runs(project: str = "", limit: int = 50) -> str:
     if not rows:
         return "No hay corridas del listener registradas."
     return json.dumps([dict(r) for r in rows], indent=2, ensure_ascii=False)
+
+
+# --------------------------------------------------------------------------
+# Tablero de tareas
+# --------------------------------------------------------------------------
+def _task_ref(ref):
+    m = re.fullmatch(r"\s*([A-Za-z]{2,10})[-_ ]?(\d{2,6})\s*", ref or "")
+    return f"{m.group(1).upper()}-{m.group(2)}" if m else (ref or "").strip()
+
+
+def _task_event(conn, ref, kind, text, session_id=""):
+    conn.execute("INSERT INTO task_events(ref, kind, text, session_id, created_at) "
+                 "VALUES (?,?,?,?,?)", (ref, kind, text, session_id, now()))
+
+
+@mcp.tool()
+def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
+                source: str = "", needs_user: str | None = None, note: str = "") -> str:
+    """Crea o actualiza una tarea del tablero. ref = RC-xxxx (se normaliza: rc_1234 ->
+    RC-1234) o un slug para trabajo sin ticket. Solo cambia los campos que se pasan.
+    status: entrada | en_desarrollo | listo_dev | en_uat | listo_prod | cerrado.
+    needs_user: lo que la tarea necesita del usuario (duda, credencial, MFA, aprobacion);
+    '' lo marca resuelto. note: deja una linea en la traza (paso hecho, decision).
+    Cada cambio queda en la traza (task_trace). Las sesiones que trabajan la tarea no se
+    declaran aca: las registra solo el hook observer/task_tracker.py."""
+    ref = _task_ref(ref)
+    if not ref:
+        return "ref vacio."
+    status = (status or "").strip().lower()
+    if status and status not in VALID_TASK_STATUS:
+        return f"status invalido '{status}'. Usa: {', '.join(VALID_TASK_STATUS)}."
+    with db() as conn:
+        if project and not _project_exists(conn, project):
+            return f"Proyecto '{project}' no existe en el hub."
+        row = conn.execute("SELECT * FROM tasks WHERE ref=?", (ref,)).fetchone()
+        if row is None:
+            status = status or "entrada"
+            conn.execute(
+                "INSERT INTO tasks(ref, title, project, source, status, needs_user, "
+                "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                (ref, title, project, source or "manual", status, needs_user or "",
+                 now(), now()))
+            _task_event(conn, ref, "creada", f"{status} ({source or 'manual'})")
+            if needs_user:
+                _task_event(conn, ref, "te_necesita", needs_user)
+            accion = "creada"
+        else:
+            cambios = {k: v for k, v in (("title", title), ("project", project),
+                                         ("source", source), ("status", status))
+                       if v and v != row[k]}
+            if needs_user is not None and needs_user != row["needs_user"]:
+                cambios["needs_user"] = needs_user
+            if cambios:
+                sets = ", ".join(f"{k}=?" for k in cambios)
+                conn.execute(f"UPDATE tasks SET {sets}, updated_at=? WHERE ref=?",
+                             (*cambios.values(), now(), ref))
+            if "status" in cambios:
+                _task_event(conn, ref, "estado", f"{row['status']} -> {status}")
+            if "needs_user" in cambios:
+                if needs_user:
+                    _task_event(conn, ref, "te_necesita", needs_user)
+                else:
+                    _task_event(conn, ref, "resuelto", row["needs_user"])
+            accion = "actualizada" if cambios else "sin cambios"
+        if note:
+            _task_event(conn, ref, "nota", note)
+            accion += " (nota en la traza)"
+    return f"Tarea {ref} {accion}."
+
+
+@mcp.tool()
+def task_list(status: str = "", project: str = "", include_closed: bool = False) -> str:
+    """Tablero de tareas en vivo: cuantas hay por estado, que esta esperando al usuario
+    (needs_user o una sesion esperando respuesta) y, por tarea, las sesiones que la
+    trabajan (proyecto, rama, estado de la sesion, ultima actividad). Responde '¿cuantas
+    tareas hay en desarrollo?' o '¿que esta esperando por mi?'. Filtra por status y/o
+    project; las cerradas solo con include_closed=True. Detalle y traza: task_trace."""
+    with db() as conn:
+        tasks = [dict(r) for r in conn.execute("SELECT * FROM tasks ORDER BY updated_at DESC")]
+        sessions = [dict(r) for r in conn.execute(
+            "SELECT session_id, ref, project, branch, state, detail, last_seen "
+            "FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
+    por_ref = {}
+    for s in sessions:
+        por_ref.setdefault(s["ref"], []).append(s)
+    por_estado = {st: 0 for st in VALID_TASK_STATUS}
+    tareas, te_necesitan = [], []
+    for t in tasks:
+        ses = por_ref.get(t["ref"], [])
+        if project and t["project"] != project and all(s["project"] != project for s in ses):
+            continue
+        por_estado[t["status"]] = por_estado.get(t["status"], 0) + 1
+        if status and t["status"] != status:
+            continue
+        if t["status"] == "cerrado" and not include_closed and status != "cerrado":
+            continue
+        t["sesiones"] = ses
+        tareas.append(t)
+        esperando = [s for s in ses if s["state"] == "esperando_te"]
+        if t["needs_user"] or esperando:
+            te_necesitan.append({
+                "ref": t["ref"], "project": t["project"] or esperando[0]["project"],
+                "que": t["needs_user"] or esperando[0]["detail"] or "sesion esperando respuesta"})
+    sin_tarea = [s for s in por_ref.get("", []) if not project or s["project"] == project]
+    te_necesitan += [{"ref": "", "project": s["project"], "session_id": s["session_id"],
+                      "que": s["detail"] or "sesion esperando respuesta"}
+                     for s in sin_tarea if s["state"] == "esperando_te"]
+    return json.dumps({"por_estado": por_estado, "te_necesitan": te_necesitan,
+                       "tareas": tareas, "sesiones_sin_tarea": sin_tarea[:30]},
+                      indent=2, ensure_ascii=False)
+
+
+@mcp.tool()
+def task_trace(ref: str) -> str:
+    """Traza completa de una tarea: sus datos, todas las sesiones que la trabajaron
+    (abiertas y cerradas) y la cronologia de eventos: creacion, cambios de estado, lo que
+    se necesito del usuario y cuando se resolvio, y las notas de cada paso."""
+    ref = _task_ref(ref)
+    with db() as conn:
+        tarea = conn.execute("SELECT * FROM tasks WHERE ref=?", (ref,)).fetchone()
+        if tarea is None:
+            return f"Tarea '{ref}' no existe en el tablero."
+        sesiones = [dict(r) for r in conn.execute(
+            "SELECT * FROM task_sessions WHERE ref=? ORDER BY started_at", (ref,))]
+        traza = [dict(r) for r in conn.execute(
+            "SELECT kind, text, session_id, created_at FROM task_events WHERE ref=? "
+            "ORDER BY id", (ref,))]
+    return json.dumps({"tarea": dict(tarea), "sesiones": sesiones, "traza": traza},
+                      indent=2, ensure_ascii=False)
 
 
 if __name__ == "__main__":
