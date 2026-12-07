@@ -24,7 +24,11 @@ mcp = FastMCP("nexus-hub")
 VALID_KINDS = ("provides", "consumes")
 VALID_BRANCH_TYPES = ("feature", "fix", "hotfix", "spike")
 VALID_BRANCH_STATES = ("planned", "created", "committed", "pushed", "pr-open", "merged")
-VALID_TASK_STATUS = ("entrada", "en_desarrollo", "listo_dev", "en_uat", "listo_prod", "cerrado")
+VALID_TASK_STATUS = ("entrada", "desarrollo", "pendiente_negocio", "qa", "uat", "documentar",
+                     "listo_prod", "cerrado")
+RENAMED_STATUS = {"en_desarrollo": "desarrollo", "listo_dev": "qa", "en_uat": "uat"}
+GATED_STATUS = ("uat", "listo_prod")
+VALID_AVISO = ("", "pendiente", "enviado")
 LOCAL_PREFIX = "NX"
 STOPWORDS = set("""
 buen buena buenas buenos dias tardes hola gracias porfa favor necesito necesitamos puedes
@@ -168,8 +172,15 @@ def db():
         status TEXT DEFAULT 'entrada',
         needs_user TEXT DEFAULT '',
         created_at TEXT,
-        updated_at TEXT
+        updated_at TEXT,
+        checks TEXT DEFAULT '{}'
     )""")
+    try:
+        conn.execute("ALTER TABLE tasks ADD COLUMN checks TEXT DEFAULT '{}'")
+    except sqlite3.OperationalError:
+        pass
+    for viejo, nuevo in RENAMED_STATUS.items():
+        conn.execute("UPDATE tasks SET status=? WHERE status=?", (nuevo, viejo))
     conn.execute("""CREATE TABLE IF NOT EXISTS task_sessions (
         session_id TEXT PRIMARY KEY,
         ref TEXT DEFAULT '',
@@ -1234,14 +1245,55 @@ def _task_event(conn, ref, kind, text, session_id=""):
                  "VALUES (?,?,?,?,?)", (ref, kind, text, session_id, now()))
 
 
+def _nota_calidad(valor):
+    v = (valor or "").strip().lower()
+    if v == "no aplica":
+        return v
+    try:
+        n = float(v.replace(",", "."))
+    except ValueError:
+        return None
+    return f"{n:.1f}".replace(".", ",") if 1 <= n <= 7 else None
+
+
+def _calidad_ok(checks):
+    nota = (checks.get("calidad") or {}).get("nota", "")
+    return nota == "no aplica" or (nota != "" and float(nota.replace(",", ".")) >= 7)
+
+
+def _apply_checks(checks, etapa, aviso_slack, aviso_correo, horas, calidad):
+    eventos = []
+    for clave, valor in (("aviso_slack", aviso_slack), ("aviso_correo", aviso_correo)):
+        if valor is not None and valor != checks.get(clave, ""):
+            checks[clave] = valor
+            if not valor:
+                del checks[clave]
+            eventos.append(f"{clave}: {valor or 'no necesita'}")
+    if horas and horas not in checks.get("horas", []):
+        checks["horas"] = checks.get("horas", []) + [horas]
+        eventos.append(f"horas anotadas: {horas}")
+    if calidad:
+        checks["calidad"] = {"nota": calidad, "etapa": etapa}
+        eventos.append(f"calidad {calidad} en {etapa}")
+    return eventos
+
+
 @mcp.tool()
 def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
-                source: str = "", needs_user: str | None = None, note: str = "") -> str:
+                source: str = "", needs_user: str | None = None, note: str = "",
+                aviso_slack: str | None = None, aviso_correo: str | None = None,
+                horas: str = "", calidad: str = "") -> str:
     """Crea o actualiza una tarea del tablero. ref = RC-xxxx (se normaliza: rc_1234 ->
     RC-1234). Para trabajo sin ticket, ref='nuevo' crea la tarea con el siguiente NX-xxx
     y lo devuelve: la sesion que la trabaje se enlaza sola si su rama o su primer pedido
     nombran ese NX. Solo cambia los campos que se pasan.
-    status: entrada | en_desarrollo | listo_dev | en_uat | listo_prod | cerrado.
+    status (etapa): entrada | desarrollo | pendiente_negocio | qa | uat | documentar |
+    listo_prod | cerrado. Pasar a uat o a listo_prod exige la revision de calidad con nota
+    7 o mas, o 'no aplica' si la tarea no tiene codigo.
+    Marcas de la tarea: aviso_slack / aviso_correo = 'pendiente' (hay que avisar a alguien),
+    'enviado' o '' (no necesita aviso). horas = etapa cuyas horas ya se anotaron en Jira.
+    calidad = nota de la revision de calidad ('7,0') o 'no aplica'; queda con la etapa en
+    que se reviso.
     needs_user: lo que la tarea necesita del usuario (duda, credencial, MFA, aprobacion);
     '' lo marca resuelto. note: deja una linea en la traza (paso hecho, decision).
     Cada cambio queda en la traza (task_trace). Las sesiones que trabajan la tarea no se
@@ -1250,21 +1302,37 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
     if not ref:
         return "ref vacio."
     status = (status or "").strip().lower()
+    status = RENAMED_STATUS.get(status, status)
     if status and status not in VALID_TASK_STATUS:
         return f"status invalido '{status}'. Usa: {', '.join(VALID_TASK_STATUS)}."
+    for nombre, valor in (("aviso_slack", aviso_slack), ("aviso_correo", aviso_correo)):
+        if valor is not None and valor not in VALID_AVISO:
+            return f"{nombre} invalido '{valor}'. Usa: pendiente | enviado | '' (no necesita)."
+    if horas and horas not in VALID_TASK_STATUS:
+        return f"horas: etapa invalida '{horas}'. Usa: {', '.join(VALID_TASK_STATUS)}."
+    nota = _nota_calidad(calidad) if calidad else ""
+    if nota is None:
+        return f"calidad invalida '{calidad}'. Usa una nota de 1 a 7 ('7,0') o 'no aplica'."
     with db() as conn:
         if project and not _project_exists(conn, project):
             return f"Proyecto '{project}' no existe en el hub."
         if ref.lower() == "nuevo":
             ref = _next_local_ref(conn)
         row = conn.execute("SELECT * FROM tasks WHERE ref=?", (ref,)).fetchone()
+        actual = row["status"] if row else ""
+        checks = json.loads((row["checks"] if row else "") or "{}")
+        eventos_check = _apply_checks(checks, actual or status or "entrada", aviso_slack,
+                                      aviso_correo, horas, nota)
+        if status in GATED_STATUS and status != actual and not _calidad_ok(checks):
+            return (f"Tarea {ref} no pasa a {status}: falta la revision de calidad con nota 7 "
+                    "o mas (calidad='7,0'), o calidad='no aplica' si no tiene codigo.")
         if row is None:
             status = status or "entrada"
             conn.execute(
-                "INSERT INTO tasks(ref, title, project, source, status, needs_user, "
-                "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO tasks(ref, title, project, source, status, needs_user, checks, "
+                "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (ref, title, project, source or "manual", status, needs_user or "",
-                 now(), now()))
+                 json.dumps(checks, ensure_ascii=False), now(), now()))
             _task_event(conn, ref, "creada", f"{status} ({source or 'manual'})")
             if needs_user:
                 _task_event(conn, ref, "te_necesita", needs_user)
@@ -1275,6 +1343,8 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
                        if v and v != row[k]}
             if needs_user is not None and needs_user != row["needs_user"]:
                 cambios["needs_user"] = needs_user
+            if eventos_check:
+                cambios["checks"] = json.dumps(checks, ensure_ascii=False)
             if cambios:
                 sets = ", ".join(f"{k}=?" for k in cambios)
                 conn.execute(f"UPDATE tasks SET {sets}, updated_at=? WHERE ref=?",
@@ -1287,6 +1357,8 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
                 else:
                     _task_event(conn, ref, "resuelto", row["needs_user"])
             accion = "actualizada" if cambios else "sin cambios"
+        for texto in eventos_check:
+            _task_event(conn, ref, "check", texto)
         if note:
             _task_event(conn, ref, "nota", note)
             accion += " (nota en la traza)"
@@ -1305,6 +1377,8 @@ def task_list(status: str = "", project: str = "", include_closed: bool = False)
         sessions = [dict(r) for r in conn.execute(
             "SELECT session_id, ref, project, branch, state, detail, last_seen "
             "FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
+    for t in tasks:
+        t["checks"] = json.loads(t["checks"] or "{}")
     por_ref = {}
     for s in sessions:
         por_ref.setdefault(s["ref"], []).append(s)
@@ -1350,7 +1424,8 @@ def task_trace(ref: str) -> str:
         traza = [dict(r) for r in conn.execute(
             "SELECT kind, text, session_id, created_at FROM task_events WHERE ref=? "
             "ORDER BY id", (ref,))]
-    return json.dumps({"tarea": dict(tarea), "sesiones": sesiones, "traza": traza},
+    tarea = {**dict(tarea), "checks": json.loads(tarea["checks"] or "{}")}
+    return json.dumps({"tarea": tarea, "sesiones": sesiones, "traza": traza},
                       indent=2, ensure_ascii=False)
 
 

@@ -25,7 +25,7 @@ def ensure_schema(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS tasks (
         ref TEXT PRIMARY KEY, title TEXT DEFAULT '', project TEXT DEFAULT '',
         source TEXT DEFAULT '', status TEXT DEFAULT 'entrada', needs_user TEXT DEFAULT '',
-        created_at TEXT, updated_at TEXT)""")
+        created_at TEXT, updated_at TEXT, checks TEXT DEFAULT '{}')""")
     conn.execute("""CREATE TABLE IF NOT EXISTS task_sessions (
         session_id TEXT PRIMARY KEY, ref TEXT DEFAULT '', project TEXT DEFAULT '',
         cwd TEXT DEFAULT '', branch TEXT DEFAULT '', state TEXT DEFAULT '',
@@ -92,7 +92,7 @@ def process(payload, cfg, conn):
     """, (sid, ref, project, cwd, branch, state, detail, now, now))
     if ref:
         conn.execute("INSERT OR IGNORE INTO tasks(ref, project, source, status, created_at, "
-                     "updated_at) VALUES (?, ?, 'sesion', 'en_desarrollo', ?, ?)",
+                     "updated_at) VALUES (?, ?, 'sesion', 'desarrollo', ?, ?)",
                      (ref, project, now, now))
         if prompt:
             conn.execute("UPDATE tasks SET title=? WHERE ref=? AND title=''",

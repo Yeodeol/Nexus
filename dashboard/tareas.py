@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 import html
+import json
 import sqlite3
 from datetime import datetime
 
-ESTADOS = (("entrada", "Entrada"), ("en_desarrollo", "En desarrollo"),
-           ("listo_dev", "Listo para dev"), ("en_uat", "En UAT"),
-           ("listo_prod", "Listo para prod"), ("cerrado", "Cerrado"))
+ESTADOS = (("entrada", "Entrada"), ("desarrollo", "Desarrollo"),
+           ("pendiente_negocio", "Pendiente negocio"), ("qa", "QA"), ("uat", "UAT"),
+           ("documentar", "Documentar"), ("listo_prod", "Listo para prod"), ("cerrado", "Cerrado"))
 ORDEN = {k: i for i, (k, _) in enumerate(ESTADOS)}
 ETIQUETA = dict(ESTADOS)
 SESION = {"trabajando": "trabajando", "esperando_te": "te espera", "en_pausa": "en pausa",
@@ -84,6 +85,23 @@ def collect(con, now=None):
             "por_estado": por_estado}
 
 
+def _marcas_html(t):
+    c = json.loads(t.get("checks") or "{}")
+    cal = c.get("calidad")
+    if cal:
+        marcas = [f"<span class='chip mk-ok'>calidad {esc(cal['nota'])} en "
+                  f"{esc(ETIQUETA.get(cal['etapa'], cal['etapa']))}</span>"]
+    else:
+        marcas = ["<span class='chip mk-falta'>calidad sin revisar</span>"]
+    for clave, nombre in (("aviso_slack", "aviso Slack"), ("aviso_correo", "aviso correo")):
+        if c.get(clave):
+            marcas.append(f"<span class='chip mk-{esc(c[clave])}'>{nombre} {esc(c[clave])}</span>")
+    if c.get("horas"):
+        etapas = ", ".join(ETIQUETA.get(h, h) for h in c["horas"])
+        marcas.append(f"<span class='chip mk-ok'>horas: {esc(etapas)}</span>")
+    return f"<div class='marcas'>{''.join(marcas)}</div>"
+
+
 def _sesion_html(s, now):
     rama = f" · <code>{esc(s['branch'])}</code>" if s["branch"] else ""
     return (f"<div class='sesline'><span class='chip ss-{esc(s['vista'])}'>"
@@ -120,7 +138,8 @@ def render(data, now=None):
                 f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
                 f"<div class='evdetail'>{esc(t['title'])}</div></td>"
                 f"<td><span class='chip t-{esc(t['status'])}'>"
-                f"{esc(ETIQUETA.get(t['status'], t['status']))}</span>{pide}</td>"
+                f"{esc(ETIQUETA.get(t['status'], t['status']))}</span>{pide}"
+                f"{_marcas_html(t) if t['status'] != 'entrada' else ''}</td>"
                 f"<td>{sesiones}</td>"
                 f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
         tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"

@@ -149,6 +149,20 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
     de producción. Calibrado con las observaciones reales.
   - Respaldo diario de `hub.db` desde el listener (API `backup` de sqlite, rotación
     `backup_keep_days`), aprovechando la tarea programada que ya existe.
+- **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
+  en_uat`. Etapas: `entrada → desarrollo → pendiente_negocio → qa → uat → documentar →
+  listo_prod → cerrado`. Las cuatro que existen en el Jira del equipo (desarrollo, pendiente
+  de negocio, QA, UAT) mueven la tarjeta; las internas no.
+  - Marcas en `tasks.checks` (JSON): `aviso_slack` / `aviso_correo` (`pendiente | enviado`),
+    `horas` (etapas con horas ya anotadas) y `calidad` (nota y etapa en que se revisó). Cada
+    cambio deja un evento `check` en la traza.
+  - **Calidad como bloqueo:** `task_upsert` no deja pasar a `uat` ni a `listo_prod` sin nota
+    ≥ 7 o `no aplica` (tarea sin código). La regla de calidad 7 ya existía; el tablero la hace
+    visible y la registra.
+  - Horas al terminar cada etapa, no solo al cierre. El fix menor lleva todos los pasos.
+  - Migración en `db()`: los estados viejos se renombran (`listo_dev` → `qa`, `en_uat` →
+    `uat`) y `task_upsert` acepta los nombres viejos. Se descartó una columna por marca: el
+    JSON evita una migración por cada marca nueva.
 
 ## 3. Flujos y arquitectura
 
@@ -187,7 +201,8 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 - **Tablero de tareas:** hook `task_tracker.py` en SessionStart / UserPromptSubmit /
   Notification / Stop / SessionEnd. Cada evento actualiza la fila de la sesión en
   `task_sessions` con su estado (`abierta`, `trabajando`, `esperando_te`, `en_pausa`,
-  `cerrada`) y crea la tarea si no existe. Tools: `task_upsert` (estado, `needs_user`, notas),
+  `cerrada`) y crea la tarea si no existe, en `desarrollo`. Tools: `task_upsert` (etapa,
+  marcas, `needs_user`, notas),
   `task_list` ("¿cuántas en desarrollo?", "¿qué espera por mí?") y `task_trace`. Se ve en la
   pestaña Tareas del panel, que es la pestaña por defecto.
 - **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
@@ -299,9 +314,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   usuario las edite.
 - **Triage humano** de los handoffs `pending` acumulados (9 al 2026-07-08, bajó de ~13).
 - **Retirar el panel anterior (:8787)** cuando la pestaña Tareas lo cubra.
-- **Sesión líder, para activarla:** mergear esta rama, desplegar `nexus-hub/server.py` en
-  `mcp-servers` (tools `task_upsert` con `nuevo` y `task_repeated`) y reiniciar Claude.
-  El respaldo de `hub.db` corre solo desde que el listener use esta versión del código.
+- **Etapas internas, para activarlas:** mergear esta rama, desplegar `nexus-hub/server.py`
+  en `mcp-servers` y reiniciar Claude. La primera llamada al MCP migra los estados viejos.
+- **Tareas que cruzan proyectos:** el tablero lleva una sola etapa por tarea. Si un
+  requerimiento necesita trabajo en otro repo, sus sesiones se ven juntas bajo el mismo ref,
+  pero no la etapa de cada repo ni que uno espera al otro. `coordinated_features` sigue
+  vacía. Falta decidir el diseño.
 - **Modo externo sin probar en el celular:** depende de Remote Control conectado en la
   sesión líder.
 - **Límites conocidos del tablero:**

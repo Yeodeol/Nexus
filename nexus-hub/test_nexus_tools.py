@@ -171,7 +171,7 @@ class TasksTestCase(unittest.TestCase):
     def test_nuevo_asigna_el_siguiente_ref_local(self):
         self.assertIn("NX-001 creada", server.task_upsert("nuevo", title="ordenar panel"))
         self.assertIn("NX-002 creada", server.task_upsert("Nuevo", title="otra"))
-        self.assertIn("NX-002 actualizada", server.task_upsert("nx_002", status="en_desarrollo"))
+        self.assertIn("NX-002 actualizada", server.task_upsert("nx_002", status="desarrollo"))
 
     def test_repetidas_agrupa_pedidos_parecidos(self):
         with server.db() as conn:
@@ -198,29 +198,29 @@ class TasksTestCase(unittest.TestCase):
         self.assertIn("no existe", server.task_upsert("RC-1", project="gamma"))
 
     def test_traza_registra_estado_pedido_y_resolucion(self):
-        server.task_upsert("RC-1234", status="en_desarrollo", project="alpha")
+        server.task_upsert("RC-1234", status="desarrollo", project="alpha")
         server.task_upsert("RC-1234", needs_user="credencial del ambiente dev")
-        server.task_upsert("RC-1234", status="listo_dev", needs_user="", note="QA GO")
+        server.task_upsert("RC-1234", status="qa", needs_user="", note="dev terminado")
         traza = json.loads(server.task_trace("RC-1234"))["traza"]
         self.assertEqual([e["kind"] for e in traza],
                          ["creada", "te_necesita", "estado", "resuelto", "nota"])
-        self.assertEqual(traza[2]["text"], "en_desarrollo -> listo_dev")
+        self.assertEqual(traza[2]["text"], "desarrollo -> qa")
 
     def test_upsert_sin_cambios_no_ensucia_la_traza(self):
-        server.task_upsert("RC-1234", status="en_desarrollo")
-        self.assertIn("sin cambios", server.task_upsert("RC-1234", status="en_desarrollo"))
+        server.task_upsert("RC-1234", status="desarrollo")
+        self.assertIn("sin cambios", server.task_upsert("RC-1234", status="desarrollo"))
         self.assertEqual(len(json.loads(server.task_trace("RC-1234"))["traza"]), 1)
 
     def test_list_cuenta_por_estado_y_junta_lo_que_espera_al_usuario(self):
-        server.task_upsert("RC-1", status="en_desarrollo", project="alpha")
-        server.task_upsert("RC-2", status="en_desarrollo", project="beta",
+        server.task_upsert("RC-1", status="desarrollo", project="alpha")
+        server.task_upsert("RC-2", status="desarrollo", project="beta",
                            needs_user="aprobar alcance")
         server.task_upsert("RC-3", status="cerrado", project="alpha")
         self.sesion("s1", "RC-1", "alpha", "esperando_te", "permiso para Bash")
         self.sesion("s2", "", "beta", "esperando_te")
         self.sesion("s3", "RC-1", "alpha", "cerrada")
         out = json.loads(server.task_list())
-        self.assertEqual(out["por_estado"]["en_desarrollo"], 2)
+        self.assertEqual(out["por_estado"]["desarrollo"], 2)
         self.assertEqual(out["por_estado"]["cerrado"], 1)
         self.assertEqual({t["ref"] for t in out["tareas"]}, {"RC-1", "RC-2"})
         rc1 = next(t for t in out["tareas"] if t["ref"] == "RC-1")
@@ -230,13 +230,47 @@ class TasksTestCase(unittest.TestCase):
                                ("", "sesion esperando respuesta")})
 
     def test_list_filtra_por_proyecto_de_la_sesion(self):
-        server.task_upsert("RC-1", status="en_desarrollo", project="alpha")
+        server.task_upsert("RC-1", status="desarrollo", project="alpha")
         self.sesion("s1", "RC-1", "beta", "trabajando")
         refs = {t["ref"] for t in json.loads(server.task_list(project="beta"))["tareas"]}
         self.assertEqual(refs, {"RC-1"})
 
     def test_trace_de_tarea_inexistente(self):
         self.assertIn("no existe", server.task_trace("RC-999"))
+
+    def test_uat_y_prod_exigen_calidad_7_o_no_aplica(self):
+        server.task_upsert("RC-1", status="qa")
+        self.assertIn("no pasa a uat", server.task_upsert("RC-1", status="uat"))
+        self.assertIn("no pasa a uat", server.task_upsert("RC-1", status="uat", calidad="6,9"))
+        self.assertIn("actualizada", server.task_upsert("RC-1", status="uat", calidad="7"))
+        tarea = json.loads(server.task_trace("RC-1"))["tarea"]
+        self.assertEqual((tarea["status"], tarea["checks"]["calidad"]),
+                         ("uat", {"nota": "7,0", "etapa": "qa"}))
+        server.task_upsert("RC-2", status="documentar", calidad="no aplica")
+        self.assertIn("actualizada", server.task_upsert("RC-2", status="listo_prod"))
+        self.assertIn("calidad invalida", server.task_upsert("RC-3", calidad="8"))
+
+    def test_marcas_de_aviso_y_horas_quedan_en_la_traza(self):
+        server.task_upsert("RC-1", status="desarrollo", aviso_slack="pendiente")
+        server.task_upsert("RC-1", horas="desarrollo")
+        self.assertIn("sin cambios", server.task_upsert("RC-1", horas="desarrollo"))
+        server.task_upsert("RC-1", aviso_slack="enviado", aviso_correo="")
+        self.assertIn("invalido", server.task_upsert("RC-1", aviso_correo="si"))
+        datos = json.loads(server.task_trace("RC-1"))
+        self.assertEqual(datos["tarea"]["checks"],
+                         {"aviso_slack": "enviado", "horas": ["desarrollo"]})
+        self.assertEqual([e["text"] for e in datos["traza"] if e["kind"] == "check"],
+                         ["aviso_slack: pendiente", "horas anotadas: desarrollo",
+                          "aviso_slack: enviado"])
+
+    def test_migra_los_estados_viejos(self):
+        with server.db() as conn:
+            conn.execute("INSERT INTO tasks(ref, status) VALUES ('RC-1', 'listo_dev'), "
+                         "('RC-2', 'en_uat')")
+        por_estado = json.loads(server.task_list())["por_estado"]
+        self.assertEqual((por_estado["qa"], por_estado["uat"]), (1, 1))
+        server.task_upsert("RC-3", status="en_desarrollo")
+        self.assertEqual(json.loads(server.task_trace("RC-3"))["tarea"]["status"], "desarrollo")
 
 
 class RepoHeadStdioTestCase(unittest.TestCase):

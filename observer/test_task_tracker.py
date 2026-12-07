@@ -75,7 +75,7 @@ class TrackerTestCase(unittest.TestCase):
         self.assertEqual((self.sesion()["ref"], self.sesion()["state"]), ("RC-1234", "abierta"))
         tarea = self.conn.execute("SELECT * FROM tasks WHERE ref='RC-1234'").fetchone()
         self.assertEqual((tarea["status"], tarea["project"], tarea["source"]),
-                         ("en_desarrollo", "alpha", "sesion"))
+                         ("desarrollo", "alpha", "sesion"))
         self.hook("UserPromptSubmit", prompt="Revisemos la exportacion de datos\nmas detalle")
         self.assertEqual(self.sesion()["state"], "trabajando")
         self.hook("Notification", message="Claude needs your permission to use Bash")
@@ -120,11 +120,11 @@ class TrackerTestCase(unittest.TestCase):
 
     def test_no_pisa_estado_ni_titulo_de_una_tarea_existente(self):
         self.conn.execute("INSERT INTO tasks(ref, title, status) "
-                          "VALUES ('RC-1234', 'Exportacion', 'en_uat')")
+                          "VALUES ('RC-1234', 'Exportacion', 'uat')")
         self.branch = "rc_1234"
         self.hook("UserPromptSubmit", prompt="otra cosa")
         tarea = self.conn.execute("SELECT title, status FROM tasks").fetchone()
-        self.assertEqual(tuple(tarea), ("Exportacion", "en_uat"))
+        self.assertEqual(tuple(tarea), ("Exportacion", "uat"))
 
     def test_ignora_carpetas_fuera_del_hub_y_eventos_desconocidos(self):
         self.assertTrue(self.hook("SessionStart", cwd="C:/otra/cosa").startswith("skip"))

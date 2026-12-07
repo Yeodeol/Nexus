@@ -29,7 +29,7 @@ class SensorTestCase(unittest.TestCase):
 
 class JiraWatchTestCase(SensorTestCase):
     def test_lleva_las_asignadas_a_entrada_una_sola_vez(self):
-        self.conn.execute("INSERT INTO tasks(ref, status) VALUES ('RC-1001', 'en_uat')")
+        self.conn.execute("INSERT INTO tasks(ref, status) VALUES ('RC-1001', 'uat')")
         issues = [issue("RC-1001", "ya estaba"), issue("rc-1002", "Exportar informe")]
         nuevas = jw.sync(self.conn, issues)
         self.assertEqual([n["ref"] for n in nuevas], ["RC-1002"])
@@ -63,13 +63,13 @@ class TaskWatchTestCase(SensorTestCase):
         self.evento("RC-1", "nota", "vieja")
         marca = tw.current_mark(self.conn)
         self.evento("RC-1", "nota", "paso hecho")
-        self.evento("RC-1", "estado", "entrada -> en_desarrollo")
+        self.evento("RC-1", "estado", "entrada -> desarrollo")
         self.evento("RC-1", "te_necesita", "credencial del ambiente dev")
-        self.evento("RC-1", "estado", "en_desarrollo -> listo_dev")
+        self.evento("RC-1", "estado", "desarrollo -> qa")
         avisos, nueva = tw.novedades(self.conn, marca)
         self.assertEqual([(a["kind"], a["text"]) for a in avisos],
                          [("te_necesita", "credencial del ambiente dev"),
-                          ("estado", "en_desarrollo -> listo_dev")])
+                          ("estado", "desarrollo -> qa")])
         self.assertEqual(avisos[0]["title"], "informe")
         self.assertEqual(tw.novedades(self.conn, nueva)[0], [])
 
