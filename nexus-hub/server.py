@@ -28,6 +28,7 @@ VALID_TASK_STATUS = ("entrada", "desarrollo", "pendiente_negocio", "qa", "uat", 
                      "listo_prod", "cerrado")
 RENAMED_STATUS = {"en_desarrollo": "desarrollo", "listo_dev": "qa", "en_uat": "uat"}
 GATED_STATUS = ("uat", "listo_prod")
+PART_GATED_STATUS = ("uat", "listo_prod", "cerrado")
 VALID_AVISO = ("", "pendiente", "enviado")
 LOCAL_PREFIX = "NX"
 STOPWORDS = set("""
@@ -191,6 +192,14 @@ def db():
         detail TEXT DEFAULT '',
         started_at TEXT,
         last_seen TEXT
+    )""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS task_parts (
+        ref TEXT NOT NULL,
+        project TEXT NOT NULL,
+        status TEXT DEFAULT 'entrada',
+        checks TEXT DEFAULT '{}',
+        updated_at TEXT,
+        PRIMARY KEY(ref, project)
     )""")
     conn.execute("""CREATE TABLE IF NOT EXISTS task_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1278,11 +1287,55 @@ def _apply_checks(checks, etapa, aviso_slack, aviso_correo, horas, calidad):
     return eventos
 
 
+def _partes(conn, ref):
+    partes = [dict(r) for r in conn.execute(
+        "SELECT project, status, checks, updated_at FROM task_parts WHERE ref=? ORDER BY project",
+        (ref,))]
+    for p in partes:
+        p["checks"] = json.loads(p["checks"] or "{}")
+    return partes
+
+
+def _partes_atrasadas(conn, ref, status):
+    meta = VALID_TASK_STATUS.index(status)
+    return [f"{p['project']} esta en {p['status']}" for p in _partes(conn, ref)
+            if VALID_TASK_STATUS.index(p["status"]) < meta]
+
+
+def _upsert_parte(conn, ref, parte, status, horas, nota):
+    row = conn.execute("SELECT * FROM task_parts WHERE ref=? AND project=?",
+                       (ref, parte)).fetchone()
+    actual = row["status"] if row else ""
+    checks = json.loads((row["checks"] if row else "") or "{}")
+    eventos = _apply_checks(checks, actual or status or "entrada", None, None, horas, nota)
+    if status in GATED_STATUS and status != actual and not _calidad_ok(checks):
+        return (f"Parte {parte} de {ref} no pasa a {status}: falta la revision de calidad de "
+                f"{parte} con nota 7 o mas, o 'no aplica' si no tiene codigo."), ""
+    nuevo = status or actual or "entrada"
+    if row is None:
+        conn.execute("INSERT INTO task_parts(ref, project, status, checks, updated_at) "
+                     "VALUES (?,?,?,?,?)",
+                     (ref, parte, nuevo, json.dumps(checks, ensure_ascii=False), now()))
+        _task_event(conn, ref, "parte", f"{parte}: {nuevo}")
+    elif nuevo != actual or eventos:
+        conn.execute("UPDATE task_parts SET status=?, checks=?, updated_at=? "
+                     "WHERE ref=? AND project=?",
+                     (nuevo, json.dumps(checks, ensure_ascii=False), now(), ref, parte))
+        if nuevo != actual:
+            _task_event(conn, ref, "estado", f"{parte}: {actual} -> {nuevo}")
+    else:
+        return "", "sin cambios"
+    for texto in eventos:
+        _task_event(conn, ref, "check", f"{parte}: {texto}")
+    conn.execute("UPDATE tasks SET updated_at=? WHERE ref=?", (now(), ref))
+    return "", "creada" if row is None else "actualizada"
+
+
 @mcp.tool()
 def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
                 source: str = "", needs_user: str | None = None, note: str = "",
                 aviso_slack: str | None = None, aviso_correo: str | None = None,
-                horas: str = "", calidad: str = "") -> str:
+                horas: str = "", calidad: str = "", parte: str = "") -> str:
     """Crea o actualiza una tarea del tablero. ref = RC-xxxx (se normaliza: rc_1234 ->
     RC-1234). Para trabajo sin ticket, ref='nuevo' crea la tarea con el siguiente NX-xxx
     y lo devuelve: la sesion que la trabaje se enlaza sola si su rama o su primer pedido
@@ -1294,6 +1347,10 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
     'enviado' o '' (no necesita aviso). horas = etapa cuyas horas ya se anotaron en Jira.
     calidad = nota de la revision de calidad ('7,0') o 'no aplica'; queda con la etapa en
     que se reviso.
+    parte: proyecto de una parte de la tarea (un requerimiento que necesita trabajo en otro
+    repo). Con parte, status, horas y calidad son de esa parte y no de la tarea; la tarea
+    debe existir. Cada parte exige su propia calidad 7 para uat y listo_prod, y la tarea no
+    pasa a uat, listo_prod ni cerrado mientras alguna parte este en una etapa anterior.
     needs_user: lo que la tarea necesita del usuario (duda, credencial, MFA, aprobacion);
     '' lo marca resuelto. note: deja una linea en la traza (paso hecho, decision).
     Cada cambio queda en la traza (task_trace). Las sesiones que trabajan la tarea no se
@@ -1319,6 +1376,17 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
         if ref.lower() == "nuevo":
             ref = _next_local_ref(conn)
         row = conn.execute("SELECT * FROM tasks WHERE ref=?", (ref,)).fetchone()
+        if parte:
+            if row is None:
+                return f"Tarea {ref} no existe: creala primero con su proyecto principal."
+            if not _project_exists(conn, parte):
+                return f"Proyecto '{parte}' no existe en el hub."
+            if parte == row["project"]:
+                return f"{parte} es el proyecto principal de {ref}: actualizalo sin parte."
+            error, accion_parte = _upsert_parte(conn, ref, parte, status, horas, nota)
+            if error:
+                return error
+            status, horas, nota = "", "", ""
         actual = row["status"] if row else ""
         checks = json.loads((row["checks"] if row else "") or "{}")
         eventos_check = _apply_checks(checks, actual or status or "entrada", aviso_slack,
@@ -1326,6 +1394,11 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
         if status in GATED_STATUS and status != actual and not _calidad_ok(checks):
             return (f"Tarea {ref} no pasa a {status}: falta la revision de calidad con nota 7 "
                     "o mas (calidad='7,0'), o calidad='no aplica' si no tiene codigo.")
+        atrasadas = (_partes_atrasadas(conn, ref, status)
+                     if status in PART_GATED_STATUS and status != actual else [])
+        if atrasadas:
+            return (f"Tarea {ref} no pasa a {status}: {'; '.join(atrasadas)}. Primero avanza "
+                    "esas partes.")
         if row is None:
             status = status or "entrada"
             conn.execute(
@@ -1362,6 +1435,8 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
         if note:
             _task_event(conn, ref, "nota", note)
             accion += " (nota en la traza)"
+    if parte:
+        return f"Tarea {ref}: parte {parte} {accion_parte}; tarea {accion}."
     return f"Tarea {ref} {accion}."
 
 
@@ -1377,8 +1452,10 @@ def task_list(status: str = "", project: str = "", include_closed: bool = False)
         sessions = [dict(r) for r in conn.execute(
             "SELECT session_id, ref, project, branch, state, detail, last_seen "
             "FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
+        partes = {t["ref"]: _partes(conn, t["ref"]) for t in tasks}
     for t in tasks:
         t["checks"] = json.loads(t["checks"] or "{}")
+        t["partes"] = partes[t["ref"]]
     por_ref = {}
     for s in sessions:
         por_ref.setdefault(s["ref"], []).append(s)
@@ -1386,7 +1463,8 @@ def task_list(status: str = "", project: str = "", include_closed: bool = False)
     tareas, te_necesitan = [], []
     for t in tasks:
         ses = por_ref.get(t["ref"], [])
-        if project and t["project"] != project and all(s["project"] != project for s in ses):
+        if project and t["project"] != project and all(
+                x["project"] != project for x in ses + t["partes"]):
             continue
         por_estado[t["status"]] = por_estado.get(t["status"], 0) + 1
         if status and t["status"] != status:
@@ -1424,8 +1502,9 @@ def task_trace(ref: str) -> str:
         traza = [dict(r) for r in conn.execute(
             "SELECT kind, text, session_id, created_at FROM task_events WHERE ref=? "
             "ORDER BY id", (ref,))]
+        partes = _partes(conn, ref)
     tarea = {**dict(tarea), "checks": json.loads(tarea["checks"] or "{}")}
-    return json.dumps({"tarea": tarea, "sesiones": sesiones, "traza": traza},
+    return json.dumps({"tarea": tarea, "partes": partes, "sesiones": sesiones, "traza": traza},
                       indent=2, ensure_ascii=False)
 
 

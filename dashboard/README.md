@@ -10,7 +10,8 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
   - **Te necesitan:** tareas con `needs_user` y sesiones esperando permiso o respuesta.
   - **Tareas:** conteo por etapa (`entrada → desarrollo → pendiente_negocio → qa → uat →
     documentar → listo_prod → cerrado`) y, por tarea, sus marcas (nota de calidad y en qué
-    etapa se revisó, avisos por Slack o correo, etapas con horas anotadas) y cada sesión con
+    etapa se revisó, avisos por Slack o correo, etapas con horas anotadas), la etapa y las
+    marcas de cada parte si la tarea cruza proyectos, y cada sesión con
     proyecto, rama, estado y última actividad. Si una sesión no da señales hace más de 12 h,
     figura como "sin señal".
   - **Sesiones sin tarea.**

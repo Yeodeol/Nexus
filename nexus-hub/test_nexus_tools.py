@@ -263,6 +263,34 @@ class TasksTestCase(unittest.TestCase):
                          ["aviso_slack: pendiente", "horas anotadas: desarrollo",
                           "aviso_slack: enviado"])
 
+    def test_parte_lleva_su_etapa_y_su_calidad(self):
+        self.assertIn("no existe", server.task_upsert("RC-1", parte="beta"))
+        server.task_upsert("RC-1", project="alpha", status="desarrollo")
+        self.assertIn("proyecto principal", server.task_upsert("RC-1", parte="alpha"))
+        self.assertIn("no existe en el hub", server.task_upsert("RC-1", parte="gamma"))
+        self.assertIn("parte beta creada", server.task_upsert("RC-1", parte="beta",
+                                                              status="desarrollo"))
+        self.assertIn("no pasa a uat", server.task_upsert("RC-1", parte="beta", status="uat"))
+        server.task_upsert("RC-1", parte="beta", status="uat", calidad="7,0", horas="qa")
+        datos = json.loads(server.task_trace("RC-1"))
+        self.assertEqual(datos["tarea"]["status"], "desarrollo")
+        self.assertEqual(datos["tarea"]["checks"], {})
+        beta = datos["partes"][0]
+        self.assertEqual((beta["project"], beta["status"], beta["checks"]["calidad"]["nota"],
+                          beta["checks"]["horas"]), ("beta", "uat", "7,0", ["qa"]))
+        self.assertIn(("estado", "beta: desarrollo -> uat"),
+                      [(e["kind"], e["text"]) for e in datos["traza"]])
+
+    def test_la_tarea_no_pasa_a_uat_prod_ni_cierre_con_una_parte_atrasada(self):
+        server.task_upsert("RC-1", project="alpha", status="qa", calidad="7,0")
+        server.task_upsert("RC-1", parte="beta", status="qa")
+        self.assertIn("beta esta en qa", server.task_upsert("RC-1", status="uat"))
+        server.task_upsert("RC-1", parte="beta", status="uat", calidad="7,0")
+        self.assertIn("actualizada", server.task_upsert("RC-1", status="uat"))
+        self.assertIn("beta esta en uat", server.task_upsert("RC-1", status="cerrado"))
+        refs = {t["ref"]: t for t in json.loads(server.task_list(project="beta"))["tareas"]}
+        self.assertEqual([p["status"] for p in refs["RC-1"]["partes"]], ["uat"])
+
     def test_migra_los_estados_viejos(self):
         with server.db() as conn:
             conn.execute("INSERT INTO tasks(ref, status) VALUES ('RC-1', 'listo_dev'), "

@@ -86,6 +86,20 @@ class TareasTestCase(unittest.TestCase):
                       "calidad sin revisar"):
             self.assertIn(texto, out)
 
+    def test_partes_por_proyecto(self):
+        con = hub()
+        con.execute("CREATE TABLE task_parts (ref TEXT, project TEXT, status TEXT, checks TEXT "
+                    "DEFAULT '{}', updated_at TEXT, PRIMARY KEY(ref, project))")
+        con.execute("INSERT INTO task_parts(ref, project, status, checks) VALUES "
+                    "('RC-3', 'omega', 'uat', ?)",
+                    (json.dumps({"calidad": {"nota": "7,0", "etapa": "qa"}}),))
+        data = tareas.collect(con, AHORA)
+        rc3 = next(t for t in data["tareas"] if t["ref"] == "RC-3")
+        self.assertEqual(rc3["proyectos"], ["gamma", "omega"])
+        out = tareas.render(data, AHORA)
+        self.assertIn("<strong>gamma</strong>", out)
+        self.assertIn("<strong>omega</strong><span class='chip t-uat'>UAT</span>", out)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

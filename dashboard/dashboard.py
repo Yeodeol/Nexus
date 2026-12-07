@@ -571,6 +571,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .t-listo_prod,.mk-ok,.mk-enviado{color:var(--ok);border-color:var(--ok);
        background:rgba(31,122,90,.09);}
   .marcas{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;}
+  .parte{margin:0 0 8px;} .parte strong{display:block;font-size:12px;margin-bottom:2px;}
   .ss-esperando_te,.needs{color:#fff;background:#C0392B;border-color:#C0392B;}
   .ss-en_pausa,.ss-sin_senal,.t-cerrado{color:var(--text3);}
 </style>

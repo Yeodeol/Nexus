@@ -54,6 +54,13 @@ def collect(con, now=None):
             "SELECT * FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
     except sqlite3.OperationalError:
         return {"tareas": [], "sin_tarea": [], "te_necesitan": [], "por_estado": {}}
+    try:
+        partes = [dict(r) for r in con.execute("SELECT * FROM task_parts ORDER BY project")]
+    except sqlite3.OperationalError:
+        partes = []
+    partes_por_ref = {}
+    for p in partes:
+        partes_por_ref.setdefault(p["ref"], []).append(p)
     por_ref = {}
     for s in sessions:
         s["vista"] = _estado_sesion(s, now)
@@ -65,7 +72,9 @@ def collect(con, now=None):
         if t["status"] == "cerrado":
             continue
         t["sesiones"] = por_ref.get(t["ref"], [])
-        t["proyectos"] = sorted({t["project"]} | {s["project"] for s in t["sesiones"]} - {""})
+        t["partes"] = partes_por_ref.get(t["ref"], [])
+        t["proyectos"] = sorted({t["project"]} | {x["project"] for x in t["sesiones"] + t["partes"]}
+                                - {""})
         t["actividad"] = max([t["updated_at"] or ""] + [s["last_seen"] or "" for s in t["sesiones"]])
         tareas.append(t)
         esperando = [s for s in t["sesiones"] if s["state"] == "esperando_te"]
@@ -100,6 +109,21 @@ def _marcas_html(t):
         etapas = ", ".join(ETIQUETA.get(h, h) for h in c["horas"])
         marcas.append(f"<span class='chip mk-ok'>horas: {esc(etapas)}</span>")
     return f"<div class='marcas'>{''.join(marcas)}</div>"
+
+
+def _estado_html(item, extra=""):
+    marcas = _marcas_html(item) if item["status"] != "entrada" else ""
+    return (f"<span class='chip t-{esc(item['status'])}'>"
+            f"{esc(ETIQUETA.get(item['status'], item['status']))}</span>{extra}{marcas}")
+
+
+def _estados_html(t, pide):
+    if not t["partes"]:
+        return _estado_html(t, pide)
+    filas = [(t["project"] or "principal", _estado_html(t, pide))]
+    filas += [(p["project"], _estado_html(p)) for p in t["partes"]]
+    return "".join(f"<div class='parte'><strong>{esc(nombre)}</strong>{html_estado}</div>"
+                   for nombre, html_estado in filas)
 
 
 def _sesion_html(s, now):
@@ -137,9 +161,7 @@ def render(data, now=None):
                 f"data-status='{esc(t['status'])}'>"
                 f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
                 f"<div class='evdetail'>{esc(t['title'])}</div></td>"
-                f"<td><span class='chip t-{esc(t['status'])}'>"
-                f"{esc(ETIQUETA.get(t['status'], t['status']))}</span>{pide}"
-                f"{_marcas_html(t) if t['status'] != 'entrada' else ''}</td>"
+                f"<td>{_estados_html(t, pide)}</td>"
                 f"<td>{sesiones}</td>"
                 f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
         tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"
