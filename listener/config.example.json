@@ -16,5 +16,6 @@
   "observation_projects": [],
   "observation_timeout": 120,
   "observations_per_cycle": 2,
-  "observation_dialogue_chars": 12000
+  "observation_dialogue_chars": 12000,
+  "backup_keep_days": 7
 }

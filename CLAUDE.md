@@ -131,6 +131,24 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 
   Los estados de la tarea son decisiones y se marcan con `task_upsert`. La tarea sale de la
   rama, la carpeta o el primer pedido.
+- **Sesión líder y sensores (2026-12-07):** un chat (`/nexus-lider`) rutea cada tarea a su
+  propia sesión y el usuario valida; el cierre lo lleva `/nexus-tarea`.
+  - Las dos skills viven en `~/.claude/commands`, como las demás `nexus-*`: nombran skills y
+    reglas propias del usuario, que no van en un repo público.
+  - Sensores con el patrón de `slack_watch.py` (sin tokens en reposo, exit 0/3/2):
+    `jira_watch.py` lleva las tarjetas asignadas a `entrada`; `task_watch.py` despierta a la
+    líder cuando algo necesita al usuario.
+  - Tareas sin ticket: `task_upsert(ref="nuevo")` asigna `NX-xxx`, que el hook reconoce en la
+    rama o el primer pedido. Descartado: un slug libre, porque ninguna sesión se enlazaría.
+  - Modo externo con Remote Control + `PushNotification` de la app. Descartados WhatsApp
+    (API de pago y cuentas) y servicios de push de terceros (sacan datos del equipo).
+  - El aviso de inactividad de Claude Code (`idle_prompt`) cuenta como pausa, no como "te
+    espera": toda sesión inactiva lo dispara. Las dudas se marcan explícitas con `needs_user`.
+  - `task_repeated`: agrupa primeros pedidos y títulos por parecido (Jaccard ≥ 0,4 sobre los
+    primeros 240 caracteres, sin saludos ni links). Con 0,5 no se juntaban los avisos de error
+    de producción. Calibrado con las observaciones reales.
+  - Respaldo diario de `hub.db` desde el listener (API `backup` de sqlite, rotación
+    `backup_keep_days`), aprovechando la tarea programada que ya existe.
 
 ## 3. Flujos y arquitectura
 
@@ -161,6 +179,11 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   sincroniza los repos de `git_sync_projects` (bitácora agregada en `auto_runs`
   item_type='git-sync'; `--git-sync` fuerza ahora).
 - **Coordinación de ramas:** `create_coordinated_feature` + `update_branch_state`.
+- **Sesión líder:** `/nexus-lider` → `jira_watch --once` + `task_list` + `list_sessions` +
+  `task_repeated` → propone ruteo → con OK, `start_session` en el proyecto (worktree, rama con
+  el ref, primer pedido "Tarea <REF>: ...") → la sesión avanza con `/nexus-tarea` → los
+  cambios de estado y pedidos despiertan a la líder (`task_watch`) → `PushNotification` en modo
+  externo. Las aprobaciones de Slack del observer entran como tareas `slack-<persona>`.
 - **Tablero de tareas:** hook `task_tracker.py` en SessionStart / UserPromptSubmit /
   Notification / Stop / SessionEnd. Cada evento actualiza la fila de la sesión en
   `task_sessions` con su estado (`abierta`, `trabajando`, `esperando_te`, `en_pausa`,
@@ -225,6 +248,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `UserPromptSubmit`/`Stop` ese código bloquea el prompt o el cierre del turno. Solución: se
   registra con la guarda `os.path.isfile(p) and runpy.run_path(...)` (ver `observer/README.md`).
 
+- **Tarjetas resueltas en el sensor de Jira:** `statusCategory != Done` no bastaba: en el
+  proyecto de mesa de ayuda "Resuelto" y "Cerrado" no son categoría Done. El JQL por defecto
+  suma `resolution = Unresolved`.
+- **Test bloqueado en Windows:** `with sqlite3.connect(...)` solo hace commit, no cierra; el
+  archivo temporal queda tomado y el cleanup falla. En tests usar `contextlib.closing`.
+
 - **Repo vs desplegado:** el MCP global carga desde `C:\Users\Administrador\mcp-servers\`, no
   del repo. Por eso `ask_provider`/`post_message(kind=)` requieren **desplegar + reiniciar**
   Claude. El listener+headless funcionan igual hoy (el agente usa el `post_message` viejo).
@@ -241,9 +270,6 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 
 ## 6. Pendientes
 
-- **Backup de `hub.db`:** es un SQLite único sin copia automática — único punto de falla real
-  del sistema (el `.bak` que existe hoy es manual, del 2026-06-25). Falta tarea programada que
-  copie `~/.claude-projects-hub/hub.db` con rotación (7 días) o versionado simple.
 - **Notificación cuando el listener actúa** (auto-responde una consulta, deja un borrador de
   handoff esperando aprobación, o un handoff lleva >7 días `pending`): toast de Windows o
   mensaje al buzón de Slack del propio usuario. Cierra el loop humano — sin esto los handoffs
@@ -272,10 +298,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   Semáforo verde: cuando el watcher supervisado lleve semanas aprobando respuestas sin que el
   usuario las edite.
 - **Triage humano** de los handoffs `pending` acumulados (9 al 2026-07-08, bajó de ~13).
-- **Tablero de tareas, para activarlo:** (1) mergear `feature/tablero-tareas`; (2) desplegar
-  `nexus-hub/server.py` en `mcp-servers` y reiniciar Claude para tener las tools `task_*`;
-  (3) registrar `task_tracker.py` en los 5 eventos, con la guarda; (4) retirar el panel anterior
-  (:8787) cuando la pestaña Tareas lo cubra.
+- **Retirar el panel anterior (:8787)** cuando la pestaña Tareas lo cubra.
+- **Sesión líder, para activarla:** mergear esta rama, desplegar `nexus-hub/server.py` en
+  `mcp-servers` (tools `task_upsert` con `nuevo` y `task_repeated`) y reiniciar Claude.
+  El respaldo de `hub.db` corre solo desde que el listener use esta versión del código.
+- **Modo externo sin probar en el celular:** depende de Remote Control conectado en la
+  sesión líder.
 - **Límites conocidos del tablero:**
   - Después de un permiso concedido, la sesión sigue "esperando_te" hasta el `Stop`, porque
     no se engancha `PostToolUse` (correría en cada tool).
@@ -284,13 +312,9 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   - `UserPromptSubmit` suma ~0,2 s por pedido.
   - Una sesión sin RC en la rama solo se enlaza con su **primer** pedido, para que la sesión
     líder no quede pegada al primer RC que nombre.
-- **Siguientes fases de la hoja de ruta:**
-  - Fase 2: skill de sesión líder `/nexus-lider` (rutea, abre o reutiliza sesiones,
-    resume).
-  - Fase 3: checklist de cierre `/nexus-tarea`, que marca estados con `task_upsert`.
-  - Fase 4: sensor `sensors/jira_watch.py`.
-  - Fase 5: modo externo con aviso al celular.
-  - Fase 6: detector de tareas repetidas.
+- **Siguiente paso de la hoja de ruta:** automatizar los grupos que muestre `task_repeated`
+  (hoy: revisar handoffs, avisos de error de producción, revisar requerimientos, monitorear
+  cargas), con OK del usuario para cada uno.
 - **Triage de los `[PEND]` acumulados en `state`:** archivar los de más de 30 días, con OK del
   usuario.
 - **Observaciones muertas por la caída de auth:** 84 quedaron `raw` con su corrida en `error` y

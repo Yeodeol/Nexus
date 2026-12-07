@@ -26,6 +26,8 @@ bitácora (`auto_runs`, visible con `list_auto_runs` y en el dashboard).
   de forma segura: `fetch` siempre, `pull --ff-only` **solo** si el repo está limpio y en la
   rama default del remoto (nunca commit/merge/push/checkout; si no puede, reporta y no toca).
   Pensado para repos donde sos consumidor (otro equipo desarrolla). `--git-sync` fuerza ahora.
+- **Respaldo de `hub.db`** → una copia por día en `~/.claude-projects-hub/backups/hub-AAAAMMDD.db`
+  (API `backup` de sqlite, segura con la base en uso). Guarda las últimas `backup_keep_days`.
 
 ## Seguridad
 
@@ -59,6 +61,7 @@ Copiá `config.example.json` a `config.json` (este último está *gitignored*) y
 - `git_sync_projects`: repos que se actualizan solos (pull ff-only con guardas). Poné acá
   los proyectos donde sos consumidor pasivo.
 - `git_sync_hours`: cada cuántas horas corre el sync (0 = desactivado).
+- `backup_keep_days`: cuántos respaldos diarios de `hub.db` se guardan (0 = sin respaldo).
 
 Override del modelo por entorno: `NEXUS_RESOLVER_MODEL`.
 
