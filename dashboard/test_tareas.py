@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+import json
 import sqlite3
 import sys
 import unittest
@@ -25,10 +26,10 @@ def hub():
     con.execute("CREATE TABLE task_sessions (session_id TEXT PRIMARY KEY, ref TEXT DEFAULT '', "
                 "project TEXT DEFAULT '', cwd TEXT DEFAULT '', branch TEXT DEFAULT '', state "
                 "TEXT, detail TEXT DEFAULT '', started_at TEXT, last_seen TEXT)")
-    tasks = [("RC-1", "<script>x</script>", "alpha", "en_desarrollo", "", iso(hours=3)),
+    tasks = [("RC-1", "<script>x</script>", "alpha", "desarrollo", "", iso(hours=3)),
              ("RC-2", "", "gamma", "cerrado", "", iso(days=1)),
-             ("RC-3", "", "gamma", "listo_dev", "aprobar el merge", iso(minutes=5)),
-             ("RC-4", "", "delta", "en_desarrollo", "", iso(days=4))]
+             ("RC-3", "", "gamma", "qa", "aprobar el merge", iso(minutes=5)),
+             ("RC-4", "", "delta", "desarrollo", "", iso(days=4))]
     con.executemany("INSERT INTO tasks(ref, title, project, status, needs_user, updated_at) "
                     "VALUES (?,?,?,?,?,?)", tasks)
     sesiones = [("s1", "RC-1", "beta", "rc_1234", "esperando_te", "permiso Bash",
@@ -64,7 +65,7 @@ class TareasTestCase(unittest.TestCase):
         out = tareas.render(self.data, AHORA)
         self.assertNotIn("<script>x", out)
         self.assertIn("&lt;script&gt;x", out)
-        for texto in ("te espera", "sin señal", "Listo para dev", "hace 2 min", "te necesita"):
+        for texto in ("te espera", "sin señal", "QA", "hace 2 min", "te necesita"):
             self.assertIn(texto, out)
 
     def test_hub_sin_tablas(self):
@@ -73,6 +74,31 @@ class TareasTestCase(unittest.TestCase):
         vacio = tareas.collect(con, AHORA)
         self.assertEqual(vacio["tareas"], [])
         self.assertIn("Nada esperando por ti", tareas.render(vacio, AHORA))
+
+    def test_marcas_de_calidad_avisos_y_horas(self):
+        con = hub()
+        con.execute("ALTER TABLE tasks ADD COLUMN checks TEXT DEFAULT '{}'")
+        marcas = {"calidad": {"nota": "7,0", "etapa": "qa"}, "aviso_slack": "pendiente",
+                  "horas": ["desarrollo", "qa"]}
+        con.execute("UPDATE tasks SET checks=? WHERE ref='RC-3'", (json.dumps(marcas),))
+        out = tareas.render(tareas.collect(con, AHORA), AHORA)
+        for texto in ("calidad 7,0 en QA", "aviso Slack pendiente", "horas: Desarrollo, QA",
+                      "calidad sin revisar"):
+            self.assertIn(texto, out)
+
+    def test_partes_por_proyecto(self):
+        con = hub()
+        con.execute("CREATE TABLE task_parts (ref TEXT, project TEXT, status TEXT, checks TEXT "
+                    "DEFAULT '{}', updated_at TEXT, PRIMARY KEY(ref, project))")
+        con.execute("INSERT INTO task_parts(ref, project, status, checks) VALUES "
+                    "('RC-3', 'omega', 'uat', ?)",
+                    (json.dumps({"calidad": {"nota": "7,0", "etapa": "qa"}}),))
+        data = tareas.collect(con, AHORA)
+        rc3 = next(t for t in data["tareas"] if t["ref"] == "RC-3")
+        self.assertEqual(rc3["proyectos"], ["gamma", "omega"])
+        out = tareas.render(data, AHORA)
+        self.assertIn("<strong>gamma</strong>", out)
+        self.assertIn("<strong>omega</strong><span class='chip t-uat'>UAT</span>", out)
 
 
 if __name__ == "__main__":

@@ -565,9 +565,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .statusbar{display:flex;gap:6px;flex-wrap:wrap;margin:.2rem 0 .7rem;}
   .sesline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:2px 0;}
   .t-entrada,.ss-abierta{color:var(--info);border-color:var(--info);}
-  .t-en_desarrollo,.t-en_uat,.ss-trabajando{color:var(--orange);border-color:var(--orange);
-       background:rgba(245,130,31,.09);}
-  .t-listo_dev,.t-listo_prod{color:var(--ok);border-color:var(--ok);background:rgba(31,122,90,.09);}
+  .t-desarrollo,.t-qa,.t-uat,.t-documentar,.ss-trabajando,.mk-pendiente{color:var(--orange);
+       border-color:var(--orange);background:rgba(245,130,31,.09);}
+  .t-pendiente_negocio,.mk-falta{color:#C0392B;border-color:#C0392B;}
+  .t-listo_prod,.mk-ok,.mk-enviado{color:var(--ok);border-color:var(--ok);
+       background:rgba(31,122,90,.09);}
+  .marcas{display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;}
+  .parte{margin:0 0 8px;} .parte strong{display:block;font-size:12px;margin-bottom:2px;}
   .ss-esperando_te,.needs{color:#fff;background:#C0392B;border-color:#C0392B;}
   .ss-en_pausa,.ss-sin_senal,.t-cerrado{color:var(--text3);}
 </style>

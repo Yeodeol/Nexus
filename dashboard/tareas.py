@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 import html
+import json
 import sqlite3
 from datetime import datetime
 
-ESTADOS = (("entrada", "Entrada"), ("en_desarrollo", "En desarrollo"),
-           ("listo_dev", "Listo para dev"), ("en_uat", "En UAT"),
-           ("listo_prod", "Listo para prod"), ("cerrado", "Cerrado"))
+ESTADOS = (("entrada", "Entrada"), ("desarrollo", "Desarrollo"),
+           ("pendiente_negocio", "Pendiente negocio"), ("qa", "QA"), ("uat", "UAT"),
+           ("documentar", "Documentar"), ("listo_prod", "Listo para prod"), ("cerrado", "Cerrado"))
 ORDEN = {k: i for i, (k, _) in enumerate(ESTADOS)}
 ETIQUETA = dict(ESTADOS)
 SESION = {"trabajando": "trabajando", "esperando_te": "te espera", "en_pausa": "en pausa",
@@ -53,6 +54,13 @@ def collect(con, now=None):
             "SELECT * FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
     except sqlite3.OperationalError:
         return {"tareas": [], "sin_tarea": [], "te_necesitan": [], "por_estado": {}}
+    try:
+        partes = [dict(r) for r in con.execute("SELECT * FROM task_parts ORDER BY project")]
+    except sqlite3.OperationalError:
+        partes = []
+    partes_por_ref = {}
+    for p in partes:
+        partes_por_ref.setdefault(p["ref"], []).append(p)
     por_ref = {}
     for s in sessions:
         s["vista"] = _estado_sesion(s, now)
@@ -64,7 +72,9 @@ def collect(con, now=None):
         if t["status"] == "cerrado":
             continue
         t["sesiones"] = por_ref.get(t["ref"], [])
-        t["proyectos"] = sorted({t["project"]} | {s["project"] for s in t["sesiones"]} - {""})
+        t["partes"] = partes_por_ref.get(t["ref"], [])
+        t["proyectos"] = sorted({t["project"]} | {x["project"] for x in t["sesiones"] + t["partes"]}
+                                - {""})
         t["actividad"] = max([t["updated_at"] or ""] + [s["last_seen"] or "" for s in t["sesiones"]])
         tareas.append(t)
         esperando = [s for s in t["sesiones"] if s["state"] == "esperando_te"]
@@ -82,6 +92,38 @@ def collect(con, now=None):
     tareas.sort(key=lambda t: ORDEN.get(t["status"], 99))
     return {"tareas": tareas, "sin_tarea": sin_tarea[:30], "te_necesitan": te_necesitan,
             "por_estado": por_estado}
+
+
+def _marcas_html(t):
+    c = json.loads(t.get("checks") or "{}")
+    cal = c.get("calidad")
+    if cal:
+        marcas = [f"<span class='chip mk-ok'>calidad {esc(cal['nota'])} en "
+                  f"{esc(ETIQUETA.get(cal['etapa'], cal['etapa']))}</span>"]
+    else:
+        marcas = ["<span class='chip mk-falta'>calidad sin revisar</span>"]
+    for clave, nombre in (("aviso_slack", "aviso Slack"), ("aviso_correo", "aviso correo")):
+        if c.get(clave):
+            marcas.append(f"<span class='chip mk-{esc(c[clave])}'>{nombre} {esc(c[clave])}</span>")
+    if c.get("horas"):
+        etapas = ", ".join(ETIQUETA.get(h, h) for h in c["horas"])
+        marcas.append(f"<span class='chip mk-ok'>horas: {esc(etapas)}</span>")
+    return f"<div class='marcas'>{''.join(marcas)}</div>"
+
+
+def _estado_html(item, extra=""):
+    marcas = _marcas_html(item) if item["status"] != "entrada" else ""
+    return (f"<span class='chip t-{esc(item['status'])}'>"
+            f"{esc(ETIQUETA.get(item['status'], item['status']))}</span>{extra}{marcas}")
+
+
+def _estados_html(t, pide):
+    if not t["partes"]:
+        return _estado_html(t, pide)
+    filas = [(t["project"] or "principal", _estado_html(t, pide))]
+    filas += [(p["project"], _estado_html(p)) for p in t["partes"]]
+    return "".join(f"<div class='parte'><strong>{esc(nombre)}</strong>{html_estado}</div>"
+                   for nombre, html_estado in filas)
 
 
 def _sesion_html(s, now):
@@ -119,8 +161,7 @@ def render(data, now=None):
                 f"data-status='{esc(t['status'])}'>"
                 f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
                 f"<div class='evdetail'>{esc(t['title'])}</div></td>"
-                f"<td><span class='chip t-{esc(t['status'])}'>"
-                f"{esc(ETIQUETA.get(t['status'], t['status']))}</span>{pide}</td>"
+                f"<td>{_estados_html(t, pide)}</td>"
                 f"<td>{sesiones}</td>"
                 f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
         tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"

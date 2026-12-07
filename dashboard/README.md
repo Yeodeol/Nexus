@@ -8,9 +8,12 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
 - 🗂️ **Tareas** (pestaña por defecto, `#tareas`) — tablero en vivo desde `tasks` y
   `task_sessions`:
   - **Te necesitan:** tareas con `needs_user` y sesiones esperando permiso o respuesta.
-  - **Tareas:** conteo por estado (`entrada → en_desarrollo → listo_dev → en_uat →
-    listo_prod → cerrado`) y, por tarea, cada sesión con proyecto, rama, estado y última
-    actividad. Si una sesión no da señales hace más de 12 h, figura como "sin señal".
+  - **Tareas:** conteo por etapa (`entrada → desarrollo → pendiente_negocio → qa → uat →
+    documentar → listo_prod → cerrado`) y, por tarea, sus marcas (nota de calidad y en qué
+    etapa se revisó, avisos por Slack o correo, etapas con horas anotadas), la etapa y las
+    marcas de cada parte si la tarea cruza proyectos, y cada sesión con
+    proyecto, rama, estado y última actividad. Si una sesión no da señales hace más de 12 h,
+    figura como "sin señal".
   - **Sesiones sin tarea.**
 
   Los datos los escribe el hook `observer/task_tracker.py`, y las tools `task_upsert`,

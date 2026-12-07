@@ -12,7 +12,7 @@ import session_observer as so  # noqa: E402
 import task_tracker as tt  # noqa: E402
 
 STATE = Path.home() / ".claude-projects-hub" / "task_watch_state.json"
-AVISAR_ESTADOS = ("listo_dev", "en_uat", "listo_prod")
+AVISAR_ESTADOS = ("pendiente_negocio", "qa", "uat", "listo_prod")
 
 
 def current_mark(conn):
@@ -57,7 +57,7 @@ def save_mark(mark):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Avisa lo que en el tablero necesita al usuario: sesiones esperando permiso, "
-                    "pedidos explicitos (needs_user) y tareas que pasan a listo_dev, en_uat o "
+                    "pedidos explicitos (needs_user) y tareas que pasan a pendiente_negocio, qa, uat o "
                     "listo_prod. Exit 0 = hay avisos (JSON en stdout), 3 = nada nuevo.")
     modo = ap.add_mutually_exclusive_group()
     modo.add_argument("--once", action="store_true", help="un chequeo y sale (default)")

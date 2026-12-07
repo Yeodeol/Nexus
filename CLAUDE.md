@@ -149,6 +149,36 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
     de producción. Calibrado con las observaciones reales.
   - Respaldo diario de `hub.db` desde el listener (API `backup` de sqlite, rotación
     `backup_keep_days`), aprovechando la tarea programada que ya existe.
+- **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
+  en_uat`. Etapas: `entrada → desarrollo → pendiente_negocio → qa → uat → documentar →
+  listo_prod → cerrado`. Las cuatro que existen en el Jira del equipo (desarrollo, pendiente
+  de negocio, QA, UAT) mueven la tarjeta; las internas no.
+  - Marcas en `tasks.checks` (JSON): `aviso_slack` / `aviso_correo` (`pendiente | enviado`),
+    `horas` (etapas con horas ya anotadas) y `calidad` (nota y etapa en que se revisó). Cada
+    cambio deja un evento `check` en la traza.
+  - **Calidad como bloqueo:** `task_upsert` no deja pasar a `uat` ni a `listo_prod` sin nota
+    ≥ 7 o `no aplica` (tarea sin código). La regla de calidad 7 ya existía; el tablero la hace
+    visible y la registra.
+  - Horas al terminar cada etapa, no solo al cierre. El fix menor lleva todos los pasos.
+  - Migración en `db()`: los estados viejos se renombran (`listo_dev` → `qa`, `en_uat` →
+    `uat`) y `task_upsert` acepta los nombres viejos. Se descartó una columna por marca: el
+    JSON evita una migración por cada marca nueva.
+- **Tareas que cruzan proyectos: partes (2026-12-07).** Un requerimiento que necesita trabajo
+  en otro repo tenía una sola etapa: no se veía en qué iba cada repo ni que uno esperaba al
+  otro. Ahora cada repo extra es una **parte** (`task_parts`, una fila por ref + proyecto) con
+  su etapa, su calidad y sus horas (`task_upsert(ref, parte=<proyecto>)`).
+  - La calidad es por repo, porque cada rama se revisa aparte.
+  - La tarea no pasa a `uat`, `listo_prod` ni `cerrado` con una parte en una etapa anterior:
+    el requerimiento no se valida sin el proveedor en dev, y a producción va primero el
+    proveedor.
+  - Jira lo mueve solo la sesión principal, porque la tarjeta es una.
+  - Los cambios de una parte quedan en la traza de la tarea como `<proyecto>: a -> b`, así el
+    vigía los avisa sin cambios.
+  - Se descartó usar `coordinated_features`: sigue el estado de git (ramas, PR), no las etapas,
+    y nunca se usó. Se descartó también una dependencia explícita entre partes: el principal
+    depende de sus partes y el bloqueo por etapa lo cubre.
+  - El cómo resolver lo decide `/orquestar` en la sesión principal, con OK del usuario. El
+    contrato viaja como handoff, y las sesiones conversan a través de la líder.
 
 ## 3. Flujos y arquitectura
 
@@ -187,7 +217,8 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 - **Tablero de tareas:** hook `task_tracker.py` en SessionStart / UserPromptSubmit /
   Notification / Stop / SessionEnd. Cada evento actualiza la fila de la sesión en
   `task_sessions` con su estado (`abierta`, `trabajando`, `esperando_te`, `en_pausa`,
-  `cerrada`) y crea la tarea si no existe. Tools: `task_upsert` (estado, `needs_user`, notas),
+  `cerrada`) y crea la tarea si no existe, en `desarrollo`. Tools: `task_upsert` (etapa,
+  marcas, partes por proyecto, `needs_user`, notas),
   `task_list` ("¿cuántas en desarrollo?", "¿qué espera por mí?") y `task_trace`. Se ve en la
   pestaña Tareas del panel, que es la pestaña por defecto.
 - **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
@@ -299,9 +330,10 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   usuario las edite.
 - **Triage humano** de los handoffs `pending` acumulados (9 al 2026-07-08, bajó de ~13).
 - **Retirar el panel anterior (:8787)** cuando la pestaña Tareas lo cubra.
-- **Sesión líder, para activarla:** mergear esta rama, desplegar `nexus-hub/server.py` en
-  `mcp-servers` (tools `task_upsert` con `nuevo` y `task_repeated`) y reiniciar Claude.
-  El respaldo de `hub.db` corre solo desde que el listener use esta versión del código.
+- **Etapas internas, para activarlas:** mergear esta rama, desplegar `nexus-hub/server.py`
+  en `mcp-servers` y reiniciar Claude. La primera llamada al MCP migra los estados viejos.
+- **Partes sin probar con un requerimiento real:** el primero que cruce proyectos valida el
+  flujo `/orquestar` → partes → una sesión por repo → avisos de la líder.
 - **Modo externo sin probar en el celular:** depende de Remote Control conectado en la
   sesión líder.
 - **Límites conocidos del tablero:**

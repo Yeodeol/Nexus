@@ -8,7 +8,7 @@ sesión con el JSON en stdout. Exit `0` = hay novedad, `3` = nada nuevo (o timeo
 |---|---|---|
 | `slack_watch.py` | Mensajes nuevos en los chats del whitelist | `/nexus-observer` |
 | `jira_watch.py` | Tarjetas de Jira asignadas: las nuevas entran al tablero en `entrada` | sesión líder |
-| `task_watch.py` | Lo que en el tablero necesita al usuario: permisos, `needs_user`, tareas que pasan a `listo_dev`, `en_uat` o `listo_prod` | sesión líder en modo externo |
+| `task_watch.py` | Lo que en el tablero necesita al usuario: permisos, `needs_user`, tareas que pasan a `pendiente_negocio`, `qa`, `uat` o `listo_prod` | sesión líder en modo externo |
 | `slack_send.py` | (envío) Mensajes de Slack como el usuario, con adjuntos | observer y sesiones |
 
 ## jira_watch.py
