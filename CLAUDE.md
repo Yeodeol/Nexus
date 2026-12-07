@@ -111,6 +111,26 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   el `slack-user-creds.json` de hoy solo guarda `user_token`: hay que reponer `client_id` y
   `client_secret` (Basic Information → App Credentials) para poder correr `--auth-url`.
   **Adjuntar archivos (2026-10-15):** `slack_send.py <canal> "msg" --attach <ruta>` (repetible) sube con `files.getUploadURLExternal` + `files.completeUploadExternal` (el `files.upload` viejo está deprecado) y el texto va como `initial_comment`. Requiere `files:write` en `SCOPES` y re-auth; el token del 15-10 tampoco tenía `files:read`, así que la re-auth del 09-01 nunca se hizo. Tests: `python -m unittest test_slack_send`.
+- **Trazabilidad por requerimiento: derivada, sin tabla nueva (2026-09-11):** el trabajo cruza
+  proyectos (A → B → A → C) y se perdía de vista.
+  Se descartó crear una tabla de tareas: obliga a que cada sesión la alimente y dejaría fuera
+  las filas históricas. El `RC-xxxx` ya viene en el `stage`/payload del handoff, en la
+  clave de `set_state`, en el `intent` de la interacción y en la rama de la sesión →
+  `dashboard/tickets.py` agrupa por ese RC y arma flujo + cronología + pendientes, retroactivo. `coordinated_features` sigue vacía y no se
+  usa para esto. Único acuerdo operativo: nombrar el RC en el `stage` del handoff y en la clave
+  del `set_state`.
+- **Tablero de tareas en vivo (2026-12-07), revisa la decisión anterior:** la vista derivada
+  muestra notas, no tareas. Con datos reales: más de cien `[PEND]` (la mayoría con más de 30 días), un
+  mismo RC dos veces (una pendiente y otra en producción), otro ausente aunque tenía una
+  sesión abierta, y ninguna señal de qué sesión trabaja en qué. Se agregan `tasks`, `task_sessions`
+  y `task_events`. Los dos motivos del descarte quedan resueltos:
+  - **"Obliga a que cada sesión la alimente":** las sesiones las registra un hook
+    (`observer/task_tracker.py`), sin depender de que el modelo se acuerde.
+  - **"Deja fuera lo histórico":** la vista derivada (`tickets.py`, pestaña Requerimientos)
+    se mantiene para la historia.
+
+  Los estados de la tarea son decisiones y se marcan con `task_upsert`. La tarea sale de la
+  rama, la carpeta o el primer pedido.
 
 ## 3. Flujos y arquitectura
 
@@ -141,6 +161,17 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   sincroniza los repos de `git_sync_projects` (bitácora agregada en `auto_runs`
   item_type='git-sync'; `--git-sync` fuerza ahora).
 - **Coordinación de ramas:** `create_coordinated_feature` + `update_branch_state`.
+- **Tablero de tareas:** hook `task_tracker.py` en SessionStart / UserPromptSubmit /
+  Notification / Stop / SessionEnd. Cada evento actualiza la fila de la sesión en
+  `task_sessions` con su estado (`abierta`, `trabajando`, `esperando_te`, `en_pausa`,
+  `cerrada`) y crea la tarea si no existe. Tools: `task_upsert` (estado, `needs_user`, notas),
+  `task_list` ("¿cuántas en desarrollo?", "¿qué espera por mí?") y `task_trace`. Se ve en la
+  pestaña Tareas del panel, que es la pestaña por defecto.
+- **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
+  pestañas (Tareas / Pendientes / Requerimientos / Mapa / Actividad, en el hash de la URL) con un
+  filtro transversal (texto + proyecto + solo abiertos) que aplica a la pestaña activa.
+  Paleta naranjo `#F5821F` y navy `#1D2233`, la misma de los documentos internos: el panel
+  se mira al lado de ellos.
 - **Observaciones de sesión:** SessionEnd → `observer/session_observer.py` → fila `raw` en
   `observations` (con `transcript_path`). En idle, el listener resume hasta
   `observations_per_cycle` por ciclo con `claude -p` de **texto puro** (sin tools ni repo:
@@ -169,6 +200,31 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   vencido; todo refresh de fichas y resumen de observaciones falló (1.734 + 119 corridas en
   `auto_runs`). Se resolvió con `claude /login`. Mirar `auto_runs` con `status='error'` si las
   fichas dejan de actualizarse.
+- **Nodo fantasma en el grafo:** un proyecto se auto-consultó 2 veces pasando el nombre de
+  su CARPETA (distinto del nombre del proyecto) como `from_project`, y
+  `_log_interaction` inserta el string sin validar contra `projects`, así que el grafo —que
+  arma los nodos desde las aristas— lo mostró como un proyecto más. El dashboard ahora lo
+  marca (círculo punteado + aviso en la leyenda) en vez de disfrazarlo de proyecto. Pendiente
+  decidir si se limpian las 2 filas y si `_log_interaction` valida el nombre.
+
+- **Grafo del dashboard ilegible:** las puntas de flecha tapaban el grafo porque `markerUnits`
+  por defecto es `strokeWidth` y el grosor llegaba a 7. Fix: `markerUnits="userSpaceOnUse"`
+  (punta de tamaño fijo) + grosor con tope 4.5. Además, con 11 nodos las etiquetas de arista
+  se apilaban en el centro: se sacaron y ese dato vive ahora en el tooltip y en el pie del
+  grafo al pasar el mouse; las aristas se curvan hacia un lado fijo para separar A→B de B→A.
+
+- **Dashboard devolvía 404 con query string:** `do_GET` comparaba `self.path` exacto contra
+  `/`, así que `/?v=1` (cache-buster) caía en el 404. Se recorta la query antes de rutear.
+
+- **Títulos con tildes rotos en el tablero ("RevisiÃ³n"):** el hook leía stdin con
+  `sys.stdin.read()`, que en Windows decodifica en cp1252, y Claude Code manda el JSON en
+  UTF-8. Solución: `sys.stdin.buffer.read().decode("utf-8")`. Lo cubre `HookStdinTestCase`.
+  `session_observer.py` tiene la misma lectura, pero solo usa rutas e ids, no texto libre.
+- **Un hook con la ruta del repo puede bloquear todas las sesiones:** los hooks corren desde
+  el checkout. Si queda en una rama sin el archivo, `python "<ruta>"` sale con código 2, y en
+  `UserPromptSubmit`/`Stop` ese código bloquea el prompt o el cierre del turno. Solución: se
+  registra con la guarda `os.path.isfile(p) and runpy.run_path(...)` (ver `observer/README.md`).
+
 - **Repo vs desplegado:** el MCP global carga desde `C:\Users\Administrador\mcp-servers\`, no
   del repo. Por eso `ask_provider`/`post_message(kind=)` requieren **desplegar + reiniciar**
   Claude. El listener+headless funcionan igual hoy (el agente usa el `post_message` viejo).
@@ -196,9 +252,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `knowledge.git_commit` contra el HEAD actual del repo y advertir si difieren (protege la
   ventana entre un cambio y el refresh en idle). Hoy `git_commit` se guarda pero no se compara
   en el momento de leer.
-- **Dashboard sin `auto_runs` ni fichas:** `dashboard/dashboard.py` solo tiene metrics/grafo de
-  rutas/capacidades/features/interactions — falta vista de corridas del listener (`auto_runs`)
-  y de las fichas de `knowledge`.
+- **Dashboard sin `auto_runs` ni fichas:** falta vista de corridas del listener (`auto_runs`)
+  y de las fichas de `knowledge`. Ya tiene trazabilidad por requerimiento, grafo, ruteo,
+  capacidades, features e interacciones.
+- **Handoffs sin RC quedan fuera de su requerimiento:** casi la mitad no nombra el ticket, así que
+  aparecen solo en el to-do (si están `pending`) y no en la ficha del RC. Se arregla nombrando
+  el RC en el `stage`, no con código.
 - **Fase 4 (bot autónomo de Slack) — a un módulo de distancia, no construida:** falta el
   conector de entrada (`sensors/slack_bot.py`, app de Slack con token propio, sin pasar por la
   sesión del usuario ni la etiqueta "Enviado mediante Claude"). Hoy existen la **etapa 2**
@@ -213,6 +272,27 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   Semáforo verde: cuando el watcher supervisado lleve semanas aprobando respuestas sin que el
   usuario las edite.
 - **Triage humano** de los handoffs `pending` acumulados (9 al 2026-07-08, bajó de ~13).
+- **Tablero de tareas, para activarlo:** (1) mergear `feature/tablero-tareas`; (2) desplegar
+  `nexus-hub/server.py` en `mcp-servers` y reiniciar Claude para tener las tools `task_*`;
+  (3) registrar `task_tracker.py` en los 5 eventos, con la guarda; (4) retirar el panel anterior
+  (:8787) cuando la pestaña Tareas lo cubra.
+- **Límites conocidos del tablero:**
+  - Después de un permiso concedido, la sesión sigue "esperando_te" hasta el `Stop`, porque
+    no se engancha `PostToolUse` (correría en cada tool).
+  - Si la app se cierra sin `SessionEnd`, la sesión queda abierta; el panel la muestra
+    "sin señal" pasadas 12 h.
+  - `UserPromptSubmit` suma ~0,2 s por pedido.
+  - Una sesión sin RC en la rama solo se enlaza con su **primer** pedido, para que la sesión
+    líder no quede pegada al primer RC que nombre.
+- **Siguientes fases de la hoja de ruta:**
+  - Fase 2: skill de sesión líder `/nexus-lider` (rutea, abre o reutiliza sesiones,
+    resume).
+  - Fase 3: checklist de cierre `/nexus-tarea`, que marca estados con `task_upsert`.
+  - Fase 4: sensor `sensors/jira_watch.py`.
+  - Fase 5: modo externo con aviso al celular.
+  - Fase 6: detector de tareas repetidas.
+- **Triage de los `[PEND]` acumulados en `state`:** archivar los de más de 30 días, con OK del
+  usuario.
 - **Observaciones muertas por la caída de auth:** 84 quedaron `raw` con su corrida en `error` y
   reintentos agotados; el listener no las retoma. Recuperarlas = borrar esas filas de
   `auto_runs` (`item_type='observation'`, resultado con "OAuth session expired").
