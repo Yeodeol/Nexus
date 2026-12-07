@@ -1,0 +1,6 @@
+{
+  "_comment": "Copia este archivo a ~/.claude-projects-hub/jira_watch.json. creds_file apunta a un JSON con base_url, email y api_token (tambien acepta confluence_url, confluence_email y confluence_api_token). jql vacio = tarjetas asignadas a ti, sin resolucion y no terminadas.",
+  "creds_file": "~/.claude/atlassian-creds.json",
+  "jql": "",
+  "poll_seconds": 300
+}

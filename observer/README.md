@@ -16,7 +16,10 @@ Dos hooks de Claude Code que cierran el ciclo de memoria del hub:
   sesión trabaja en qué proyecto y rama y en qué estado está (`abierta`, `trabajando`,
   `esperando_te`, `en_pausa`, `cerrada`). Saca la tarea (`RC-xxxx`, `HDA-xxxx`) de la rama,
   de la carpeta del worktree o, si no hay, del **primer** pedido de la sesión. Si la tarea
-  no existe la crea en `en_desarrollo`, y deja la traza en `task_events`.
+  no existe la crea en `en_desarrollo`, y deja la traza en `task_events`. Siempre reconoce
+  también `NX-xxx`, las tareas sin ticket que crea `task_upsert(ref="nuevo")`. El aviso de
+  inactividad de Claude Code ("waiting for your input") deja la sesión en pausa; solo un
+  pedido de permiso la marca "esperando_te".
 
 Idea adaptada de [claude-mem](https://github.com/thedotmack/claude-mem) (captura por
 hooks), implementada al estilo Nexus: stdlib puro, una sola base (`hub.db`), sin

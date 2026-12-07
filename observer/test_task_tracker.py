@@ -89,6 +89,20 @@ class TrackerTestCase(unittest.TestCase):
         titulo = self.conn.execute("SELECT title FROM tasks WHERE ref='RC-1234'").fetchone()[0]
         self.assertEqual(titulo, "Revisemos la exportacion de datos")
 
+    def test_el_aviso_de_inactividad_es_pausa_y_el_permiso_te_espera(self):
+        self.hook("UserPromptSubmit", prompt="hola")
+        self.hook("Notification", message="Claude is waiting for your input")
+        self.assertEqual(self.sesion()["state"], "en_pausa")
+        self.hook("Notification", notification_type="idle_prompt", message="otro texto")
+        self.assertEqual(self.sesion()["state"], "en_pausa")
+        self.hook("Notification", message="Claude needs your permission to use Bash")
+        self.assertEqual(self.sesion()["state"], "esperando_te")
+
+    def test_enlaza_tareas_sin_ticket_por_su_ref_local(self):
+        self.branch = "claude/nx-007-ordenar-panel-a1b2"
+        self.hook("SessionStart")
+        self.assertEqual(self.sesion()["ref"], "NX-007")
+
     def test_la_rama_manda_sobre_la_carpeta_del_worktree(self):
         self.branch = "claude/rc-1235-review-36fb7a"
         self.hook("SessionStart", cwd=self.repo / ".claude" / "worktrees" / "gamma-rc-1150-x")

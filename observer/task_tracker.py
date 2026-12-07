@@ -17,6 +17,7 @@ STATES = {
     "SessionEnd": "cerrada",
 }
 DEFAULT_PREFIXES = ("RC", "HDA")
+LOCAL_PREFIX = "NX"
 TITLE_MAX = 90
 
 
@@ -44,6 +45,11 @@ def find_ref(prefixes, *texts):
     return ""
 
 
+def is_idle(payload):
+    return (payload.get("notification_type") == "idle_prompt"
+            or "waiting for your input" in (payload.get("message") or "").lower())
+
+
 def first_line(text):
     lines = [ln.strip() for ln in so.strip_private(text).splitlines() if ln.strip()]
     return lines[0][:TITLE_MAX] if lines else ""
@@ -56,7 +62,7 @@ def event(conn, ref, kind, text, session_id):
 
 def process(payload, cfg, conn):
     hook = payload.get("hook_event_name") or ""
-    state = STATES.get(hook)
+    state = "en_pausa" if hook == "Notification" and is_idle(payload) else STATES.get(hook)
     sid = payload.get("session_id") or ""
     cwd = payload.get("cwd") or ""
     if not state or not sid:
@@ -65,7 +71,7 @@ def process(payload, cfg, conn):
     if not so.should_capture(cfg, project):
         return f"skip: cwd fuera de proyectos capturables ({cwd})"
     ensure_schema(conn)
-    prefixes = cfg.get("ticket_prefixes") or DEFAULT_PREFIXES
+    prefixes = (*(cfg.get("ticket_prefixes") or DEFAULT_PREFIXES), LOCAL_PREFIX)
     prev = conn.execute("SELECT ref, state FROM task_sessions WHERE session_id=?",
                         (sid,)).fetchone()
     first_prompt = hook == "UserPromptSubmit" and (prev is None or prev["state"] == "abierta")

@@ -168,6 +168,26 @@ class TasksTestCase(unittest.TestCase):
                          (sid, ref, project, "rc_1234", state, detail, server.now(),
                           server.now()))
 
+    def test_nuevo_asigna_el_siguiente_ref_local(self):
+        self.assertIn("NX-001 creada", server.task_upsert("nuevo", title="ordenar panel"))
+        self.assertIn("NX-002 creada", server.task_upsert("Nuevo", title="otra"))
+        self.assertIn("NX-002 actualizada", server.task_upsert("nx_002", status="en_desarrollo"))
+
+    def test_repetidas_agrupa_pedidos_parecidos(self):
+        with server.db() as conn:
+            for i, texto in enumerate([
+                    "buen dia, puedes monitorear esta carga de nomina de la empresa",
+                    "puedes monitorear la carga de nomina de otra empresa",
+                    "monitorear carga nomina empresa nueva por favor",
+                    "revisemos el diseño del panel de tareas",
+                    "Sí, envíalo"]):
+                conn.execute("INSERT INTO observations(project, session_id, first_prompt, "
+                             "created_at) VALUES ('alpha', ?, ?, ?)", (f"s{i}", texto, server.now()))
+        grupos = json.loads(server.task_repeated())
+        self.assertEqual(len(grupos), 1)
+        self.assertEqual(grupos[0]["veces"], 3)
+        self.assertEqual(grupos[0]["palabras"], ["carga", "empresa", "monitorear", "nomina"])
+
     def test_upsert_normaliza_ref_y_crea_en_entrada(self):
         self.assertIn("creada", server.task_upsert("rc_1234", title="exportacion"))
         tarea = json.loads(server.task_trace("RC-1234"))["tarea"]

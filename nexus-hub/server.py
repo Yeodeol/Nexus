@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import time
+import unicodedata
 from pathlib import Path
 from datetime import datetime, timedelta
 from mcp.server.fastmcp import FastMCP
@@ -24,6 +25,15 @@ VALID_KINDS = ("provides", "consumes")
 VALID_BRANCH_TYPES = ("feature", "fix", "hotfix", "spike")
 VALID_BRANCH_STATES = ("planned", "created", "committed", "pushed", "pr-open", "merged")
 VALID_TASK_STATUS = ("entrada", "en_desarrollo", "listo_dev", "en_uat", "listo_prod", "cerrado")
+LOCAL_PREFIX = "NX"
+STOPWORDS = set("""
+buen buena buenas buenos dias tardes hola gracias porfa favor necesito necesitamos puedes
+podrias quiero queria tengo tiene tienen hacer hagas haga revisar revisa revises revisemos
+este esta esto estos estas ese esa eso esos esas aqui alla como cuando donde porque para
+pero tambien entonces ahora solo cada todo todos toda todas otro otra otros otras sobre
+entre desde hasta hace mismo misma algo alguna alguno nada mucho poco bien igual favor
+dime dame mira veas vean ayuda ayudar duda dudas pregunta claude nexus https http www
+""".split())
 
 
 def db():
@@ -1213,6 +1223,12 @@ def _task_ref(ref):
     return f"{m.group(1).upper()}-{m.group(2)}" if m else (ref or "").strip()
 
 
+def _next_local_ref(conn):
+    n = conn.execute("SELECT COALESCE(MAX(CAST(substr(ref, 4) AS INTEGER)), 0) FROM tasks "
+                     "WHERE ref LIKE ?", (f"{LOCAL_PREFIX}-%",)).fetchone()[0]
+    return f"{LOCAL_PREFIX}-{n + 1:03d}"
+
+
 def _task_event(conn, ref, kind, text, session_id=""):
     conn.execute("INSERT INTO task_events(ref, kind, text, session_id, created_at) "
                  "VALUES (?,?,?,?,?)", (ref, kind, text, session_id, now()))
@@ -1222,7 +1238,9 @@ def _task_event(conn, ref, kind, text, session_id=""):
 def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
                 source: str = "", needs_user: str | None = None, note: str = "") -> str:
     """Crea o actualiza una tarea del tablero. ref = RC-xxxx (se normaliza: rc_1234 ->
-    RC-1234) o un slug para trabajo sin ticket. Solo cambia los campos que se pasan.
+    RC-1234). Para trabajo sin ticket, ref='nuevo' crea la tarea con el siguiente NX-xxx
+    y lo devuelve: la sesion que la trabaje se enlaza sola si su rama o su primer pedido
+    nombran ese NX. Solo cambia los campos que se pasan.
     status: entrada | en_desarrollo | listo_dev | en_uat | listo_prod | cerrado.
     needs_user: lo que la tarea necesita del usuario (duda, credencial, MFA, aprobacion);
     '' lo marca resuelto. note: deja una linea en la traza (paso hecho, decision).
@@ -1237,6 +1255,8 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
     with db() as conn:
         if project and not _project_exists(conn, project):
             return f"Proyecto '{project}' no existe en el hub."
+        if ref.lower() == "nuevo":
+            ref = _next_local_ref(conn)
         row = conn.execute("SELECT * FROM tasks WHERE ref=?", (ref,)).fetchone()
         if row is None:
             status = status or "entrada"
@@ -1332,6 +1352,50 @@ def task_trace(ref: str) -> str:
             "ORDER BY id", (ref,))]
     return json.dumps({"tarea": dict(tarea), "sesiones": sesiones, "traza": traza},
                       indent=2, ensure_ascii=False)
+
+
+def _tokens(text):
+    plano = unicodedata.normalize("NFKD", (text or "").lower()).encode("ascii", "ignore")
+    plano = re.sub(r"https?://\S+|<[^>]+>", " ", plano.decode())
+    return {w for w in re.findall(r"[a-z]{4,}", plano[:240]) if w not in STOPWORDS}
+
+
+def _repeated_groups(items, min_count, similarity=0.4):
+    grupos = []
+    for it in items:
+        toks = _tokens(it["text"])
+        if len(toks) < 3:
+            continue
+        for g in grupos:
+            if len(toks & g["base"]) / len(toks | g["base"]) >= similarity:
+                g["items"].append(it)
+                g["comunes"] &= toks
+                break
+        else:
+            grupos.append({"base": toks, "comunes": set(toks), "items": [it]})
+    return [{"veces": len(g["items"]), "palabras": sorted(g["comunes"]),
+             "proyectos": sorted({i["project"] for i in g["items"]}),
+             "ultima": max(i["fecha"] for i in g["items"]),
+             "ejemplos": [i["text"][:140] for i in g["items"][:3]]}
+            for g in sorted(grupos, key=lambda g: -len(g["items"]))
+            if len(g["items"]) >= min_count]
+
+
+@mcp.tool()
+def task_repeated(days: int = 90, min_count: int = 3) -> str:
+    """Detecta trabajo que se repite y conviene automatizar: agrupa por parecido los
+    primeros pedidos de las sesiones y los titulos de las tareas de los ultimos `days`
+    dias, y devuelve los grupos con al menos `min_count` casos (veces, palabras en comun,
+    proyectos, ultima vez y ejemplos). Lo usa la sesion lider para proponer
+    automatizaciones; la decision de automatizar es del usuario."""
+    desde = (datetime.now() - timedelta(days=max(1, days))).isoformat()
+    with db() as conn:
+        items = [{"text": r[0] or "", "project": r[1] or "", "fecha": r[2] or ""}
+                 for r in conn.execute(
+                     "SELECT first_prompt, project, created_at FROM observations "
+                     "WHERE created_at >= ? UNION ALL SELECT title, project, created_at "
+                     "FROM tasks WHERE created_at >= ?", (desde, desde))]
+    return json.dumps(_repeated_groups(items, max(2, min_count)), indent=2, ensure_ascii=False)
 
 
 if __name__ == "__main__":

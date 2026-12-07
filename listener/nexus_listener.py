@@ -72,6 +72,7 @@ DEFAULTS = {
     "observation_timeout": 120,     # timeout del resumen (tarea de texto puro, sin tools)
     "observations_per_cycle": 2,    # max resumenes por ciclo idle (no monopolizar el idle)
     "observation_dialogue_chars": 12000,  # cuanto dialogo del transcript se le pasa al modelo
+    "backup_keep_days": 7,
 }
 
 # Allowlist ESTRECHA de tools del agente: solo lectura + tools del hub necesarias para
@@ -831,6 +832,29 @@ def git_sync_cycle(cfg, project_filter, dry_run, force=False):
         conn.close()
 
 
+def backup_hub(cfg, today=None):
+    keep = int(cfg.get("backup_keep_days", 0))
+    if keep <= 0:
+        return ""
+    folder = DB_PATH.parent / "backups"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"hub-{(today or datetime.now()):%Y%m%d}.db"
+    if target.exists():
+        return ""
+    tmp = target.with_suffix(".tmp")
+    src, dst = sqlite3.connect(DB_PATH, timeout=10), sqlite3.connect(tmp)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    tmp.replace(target)
+    for old in sorted(folder.glob("hub-*.db"))[:-keep]:
+        old.unlink()
+    log(f"Respaldo de hub.db: {target.name}")
+    return str(target)
+
+
 # --------------------------------------------------------------------------
 # Bucle principal
 # --------------------------------------------------------------------------
@@ -891,6 +915,9 @@ def main():
 
     attempted = {}  # cooldown en memoria de refresh de fichas fallidos/recientes
 
+    if not args.dry_run:
+        backup_hub(cfg)
+
     if args.once or args.dry_run:
         # Orden: sync de repos ANTES de fichas, para que un pull dispare el refresh al tiro.
         g = git_sync_cycle(cfg, project_filter, args.dry_run, force=args.git_sync)
@@ -908,6 +935,7 @@ def main():
         force_git = args.git_sync
         next_kn_check = 0.0  # chequeo de fichas throttled (no en cada poll de 15s)
         while True:
+            backup_hub(cfg)
             git_sync_cycle(cfg, project_filter, False, force=force_git)
             force_git = False
             n = cycle(cfg, claude_bin, project_filter, since_iso, dry_run=False)
