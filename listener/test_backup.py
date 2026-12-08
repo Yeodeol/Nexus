@@ -41,5 +41,25 @@ class BackupTestCase(unittest.TestCase):
         self.assertFalse((self.db.parent / "backups").exists())
 
 
+class JiraSyncTestCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.config = Path(self.tmp.name) / "jira_watch.json"
+
+    def test_sin_config_no_toca_jira(self):
+        self.assertIsNone(nl.jira_sync(config=self.config))
+
+    def test_un_error_de_jira_no_detiene_el_listener(self):
+        self.config.write_text("{}", encoding="utf-8")
+        sys.path.insert(0, str(Path(nl.__file__).resolve().parents[1] / "sensors"))
+        import jira_watch
+        with mock.patch.object(jira_watch, "load_config", return_value={}),                 mock.patch.object(jira_watch, "run_once", side_effect=OSError("sin red")):
+            self.assertIsNone(nl.jira_sync(config=self.config))
+        with mock.patch.object(jira_watch, "load_config", return_value={}),                 mock.patch.object(jira_watch, "run_once",
+                                  return_value={"nuevas": [1], "cambios": []}):
+            self.assertEqual(nl.jira_sync(config=self.config)["nuevas"], [1])
+
+
 if __name__ == "__main__":
     unittest.main()

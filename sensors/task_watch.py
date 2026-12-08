@@ -30,7 +30,7 @@ def novedades(conn, mark):
     avisos = [{"ref": e["ref"], "title": e["title"] or "", "project": e["project"] or "",
                "kind": e["kind"], "text": e["text"], "at": e["created_at"]}
               for e in eventos
-              if e["kind"] in ("esperando_te", "te_necesita")
+              if e["kind"] in ("esperando_te", "te_necesita", "jira")
               or (e["kind"] == "estado" and e["text"].rsplit(" -> ", 1)[-1] in AVISAR_ESTADOS)]
     nueva_marca = {"event_id": max([mark["event_id"]] + [e["id"] for e in eventos]),
                    "since": so.now_iso()}
@@ -57,8 +57,8 @@ def save_mark(mark):
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Avisa lo que en el tablero necesita al usuario: sesiones esperando permiso, "
-                    "pedidos explicitos (needs_user) y tareas que pasan a pendiente_negocio, qa, uat o "
-                    "listo_prod. Exit 0 = hay avisos (JSON en stdout), 3 = nada nuevo.")
+                    "pedidos explicitos (needs_user), cambios de las tarjetas en Jira y tareas que pasan "
+                    "a pendiente_negocio, qa, uat o listo_prod. Exit 0 = hay avisos (JSON en stdout), 3 = nada nuevo.")
     modo = ap.add_mutually_exclusive_group()
     modo.add_argument("--once", action="store_true", help="un chequeo y sale (default)")
     modo.add_argument("--wait", action="store_true", help="sondea hasta que haya avisos")

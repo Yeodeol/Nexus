@@ -53,6 +53,7 @@ AGENT_ENV = {**os.environ, "NEXUS_LISTENER": "1"}
 # Cada cuanto revisar en idle si hay fichas por refrescar (evita correr git rev-parse
 # por proyecto en cada poll de 15s; el sondeo de items sigue siendo cada poll_interval).
 KNOWLEDGE_CHECK_SECONDS = 600
+JIRA_SYNC_SECONDS = 3600
 
 DEFAULTS = {
     "responders": [],          # proyectos que PUEDEN auto-responder (opt-in). Vacio = nadie.
@@ -855,6 +856,22 @@ def backup_hub(cfg, today=None):
     return str(target)
 
 
+def jira_sync(dry_run=False, config=None):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sensors"))
+    import jira_watch
+    config = config or jira_watch.CONFIG
+    if not config.exists():
+        return None
+    try:
+        novedades = jira_watch.run_once(jira_watch.load_config(config), dry_run)
+    except (OSError, ValueError, SystemExit) as exc:
+        log(f"Jira: no se pudo sincronizar ({exc}).")
+        return None
+    log(f"Jira: {len(novedades['nuevas'])} tarjeta(s) nueva(s), "
+        f"{len(novedades['cambios'])} con cambios.")
+    return novedades
+
+
 # --------------------------------------------------------------------------
 # Bucle principal
 # --------------------------------------------------------------------------
@@ -919,6 +936,7 @@ def main():
         backup_hub(cfg)
 
     if args.once or args.dry_run:
+        jira_sync(args.dry_run)
         # Orden: sync de repos ANTES de fichas, para que un pull dispare el refresh al tiro.
         g = git_sync_cycle(cfg, project_filter, args.dry_run, force=args.git_sync)
         n = cycle(cfg, claude_bin, project_filter, since_iso, args.dry_run)
@@ -934,8 +952,12 @@ def main():
         force_kn = args.refresh_knowledge
         force_git = args.git_sync
         next_kn_check = 0.0  # chequeo de fichas throttled (no en cada poll de 15s)
+        next_jira = 0.0
         while True:
             backup_hub(cfg)
+            if time.monotonic() >= next_jira:
+                jira_sync()
+                next_jira = time.monotonic() + JIRA_SYNC_SECONDS
             git_sync_cycle(cfg, project_filter, False, force=force_git)
             force_git = False
             n = cycle(cfg, claude_bin, project_filter, since_iso, dry_run=False)
