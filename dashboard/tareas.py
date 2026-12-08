@@ -138,6 +138,30 @@ def _sesion_html(s, now):
             f"<span class='ndate'>{esc(hace(s['last_seen'], now))}</span></div>")
 
 
+def _fila_tarea(t, now):
+    pide = " <span class='chip needs'>te necesita</span>" if t["needs_user"] else ""
+    sesiones = ("".join(_sesion_html(s, now) for s in t["sesiones"])
+                or "<span class='evdetail'>sin sesión abierta</span>")
+    return (f"<tr data-projects='{esc(','.join(t['proyectos']))}' "
+            f"data-status='{esc(t['status'])}'>"
+            f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
+            f"<div class='evdetail'>{esc(t['title'])}</div></td>"
+            f"<td>{_estados_html(t, pide)}</td>"
+            f"<td>{sesiones}</td>"
+            f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
+
+
+def _tabla_tareas(data, now):
+    filas = "".join(_fila_tarea(t, now) for t in data["tareas"] + data["cerradas"])
+    tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"
+             f"<th>Actividad</th></tr></thead><tbody>{filas}</tbody></table>") if filas else ""
+    if not data["tareas"]:
+        tabla += ("<p class='empty'>Sin tareas abiertas. Se crean solas cuando una sesión trabaja "
+                  "en una rama o pedido con <code>RC-xxxx</code>, o con <code>task_upsert</code>."
+                  "</p>")
+    return tabla
+
+
 def render(data, now=None):
     now = now or datetime.now()
     if data["te_necesitan"]:
@@ -156,27 +180,7 @@ def render(data, now=None):
     chips = "".join(f"<button type='button' class='chip t-{k}' data-estado='{k}' "
                     f"aria-pressed='false'>{esc(v)} {data['por_estado'].get(k, 0)}</button>"
                     for k, v in ESTADOS)
-    tabla = ""
-    if data["tareas"] or data["cerradas"]:
-        filas = []
-        for t in data["tareas"] + data["cerradas"]:
-            pide = " <span class='chip needs'>te necesita</span>" if t["needs_user"] else ""
-            sesiones = ("".join(_sesion_html(s, now) for s in t["sesiones"])
-                        or "<span class='evdetail'>sin sesión abierta</span>")
-            filas.append(
-                f"<tr data-projects='{esc(','.join(t['proyectos']))}' "
-                f"data-status='{esc(t['status'])}'>"
-                f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
-                f"<div class='evdetail'>{esc(t['title'])}</div></td>"
-                f"<td>{_estados_html(t, pide)}</td>"
-                f"<td>{sesiones}</td>"
-                f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
-        tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"
-                 "<th>Actividad</th></tr></thead><tbody>" + "".join(filas) + "</tbody></table>")
-    if not data["tareas"]:
-        tabla += ("<p class='empty'>Sin tareas abiertas. Se crean solas cuando una sesión trabaja "
-                 "en una rama o pedido con <code>RC-xxxx</code>, o con <code>task_upsert</code>."
-                 "</p>")
+    tabla = _tabla_tareas(data, now)
 
     if data["sin_tarea"]:
         filas = "".join(
