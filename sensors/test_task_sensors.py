@@ -54,34 +54,27 @@ class JiraWatchTestCase(SensorTestCase):
                          ("https://x.example", "a@b.c", "t"))
 
 
-def tarjeta(key, status, asignada="Yo", account="me", resolution=None):
+def tarjeta(key, status, asignada="Yo"):
     return {"key": key, "fields": {"summary": "x", "status": {"name": status},
-                                   "assignee": {"displayName": asignada, "accountId": account}
-                                   if asignada else None,
-                                   "resolution": resolution}}
-
-
-ETAPAS = {"In Progress": "desarrollo", "In Review": "qa", "Awaiting UAT": "uat",
-          "Done": "cerrado"}
+                                   "assignee": {"displayName": asignada} if asignada else None}}
 
 
 class JiraCambiosTestCase(SensorTestCase):
     def setUp(self):
         super().setUp()
         self.conn.execute("INSERT INTO tasks(ref, status, needs_user) VALUES "
-                          "('RC-1', 'qa', ''), ('NX-001', 'desarrollo', ''), "
+                          "('RC-1', 'uat', ''), ('NX-001', 'desarrollo', ''), "
                           "('RC-2', 'cerrado', '')")
-        self.leidas = []
+        self.leidas, self.autor = [], {"accountId": "me"}
 
     def seguir(self, asignadas, sueltas=None):
         def leer(key):
             self.leidas.append(key)
             return (sueltas or {}).get(key)
-        return jw.seguir_cambios(self.conn, asignadas, leer, "me", ETAPAS)
+        return jw.seguir_cambios(self.conn, asignadas, leer, lambda key, campo: self.autor, "me")
 
-    def tarea(self):
-        fila = self.conn.execute("SELECT needs_user, checks FROM tasks WHERE ref='RC-1'").fetchone()
-        return fila["needs_user"], json.loads(fila["checks"])
+    def needs(self):
+        return self.conn.execute("SELECT needs_user FROM tasks WHERE ref='RC-1'").fetchone()[0]
 
     def eventos(self):
         return [tuple(r) for r in self.conn.execute(
@@ -89,34 +82,39 @@ class JiraCambiosTestCase(SensorTestCase):
 
     def test_la_primera_foto_es_silenciosa_y_no_lee_tareas_sin_jira(self):
         self.assertEqual(self.seguir([tarjeta("RC-1", "In Review")]), [])
-        self.assertEqual(self.tarea()[1]["jira"]["status"], "In Review")
+        checks = self.conn.execute("SELECT checks FROM tasks WHERE ref='RC-1'").fetchone()[0]
+        self.assertEqual(json.loads(checks)["jira"], {"status": "In Review", "asignada": "Yo"})
         self.assertEqual(self.eventos(), [])
         self.assertEqual(self.leidas, [])
 
-    def test_avanzar_en_jira_queda_en_la_traza_sin_pedirte_nada(self):
+    def test_lo_que_mueves_tu_queda_solo_en_la_traza(self):
         self.seguir([tarjeta("RC-1", "In Review")])
-        cambios = self.seguir([], {"RC-1": tarjeta("RC-1", "Awaiting UAT", resolution={"n": 1})})
-        self.assertEqual(cambios, [{"ref": "RC-1", "cambios": ["jira: In Review -> Awaiting UAT"],
-                                    "aviso": ""}])
-        self.assertEqual(self.tarea()[0], "")
-        self.assertEqual(self.eventos(), [("jira", "jira: In Review -> Awaiting UAT")])
+        cambios = self.seguir([], {"RC-1": tarjeta("RC-1", "Awaiting UAT")})
+        self.assertEqual(cambios, [{"ref": "RC-1", "aviso": "",
+                                    "cambios": ["jira: In Review -> Awaiting UAT (tu)"]}])
+        self.assertEqual(self.needs(), "")
+        self.assertEqual(self.leidas, ["RC-1"])
 
-    def test_devuelta_reasignada_o_cerrada_te_necesita(self):
-        self.seguir([tarjeta("RC-1", "In Review")])
+    def test_lo_que_mueve_otra_persona_te_necesita(self):
+        self.seguir([tarjeta("RC-1", "Awaiting UAT")])
+        self.autor = {"accountId": "tester", "displayName": "Tester"}
         self.seguir([tarjeta("RC-1", "In Progress")])
-        self.assertIn("Jira la devolvio a In Progress", self.tarea()[0])
-        self.seguir([], {"RC-1": tarjeta("RC-1", "In Progress", "Otra", "otra")})
-        self.assertIn("Jira la asigno a Otra", self.tarea()[0])
-        self.seguir([], {"RC-1": tarjeta("RC-1", "Done", "Otra", "otra", {"n": 1})})
-        self.assertIn("Jira la cerro (Done)", self.tarea()[0])
-        self.assertEqual([k for k, _ in self.eventos()],
-                         ["jira", "te_necesita", "jira", "te_necesita", "jira", "te_necesita"])
+        self.assertEqual(self.needs(), "Tester la movio en Jira a In Progress")
+        self.seguir([tarjeta("RC-1", "In Progress", "Otra")])
+        self.assertEqual(self.needs(), "Tester la movio en Jira a In Progress · "
+                                       "Tester la asigno en Jira a Otra")
+        self.assertEqual(self.eventos(), [
+            ("jira", "jira: Awaiting UAT -> In Progress (Tester)"),
+            ("te_necesita", "Tester la movio en Jira a In Progress"),
+            ("jira", "jira: asignada a Otra (Tester)"),
+            ("te_necesita", "Tester la asigno en Jira a Otra")])
 
-    def test_sin_mapa_de_etapas_la_resolucion_cuenta_como_cierre(self):
-        self.seguir([tarjeta("RC-1", "In Review")])
-        jw.seguir_cambios(self.conn, [], lambda k: tarjeta(k, "Listo", resolution={"n": 1}),
-                          "me", {})
-        self.assertIn("Jira la cerro (Listo)", self.tarea()[0])
+    def test_una_foto_vieja_con_otros_campos_se_actualiza_sin_avisar(self):
+        foto_vieja = {"status": "In Review", "asignada": "Yo", "mia": True, "resuelta": False}
+        self.conn.execute("UPDATE tasks SET checks=? WHERE ref='RC-1'",
+                          (json.dumps({"jira": foto_vieja}),))
+        self.assertEqual(self.seguir([tarjeta("RC-1", "In Review")]), [])
+        self.assertEqual(self.eventos(), [])
 
 
 class TaskWatchTestCase(SensorTestCase):

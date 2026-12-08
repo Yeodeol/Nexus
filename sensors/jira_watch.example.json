@@ -1,12 +1,6 @@
 {
-  "_comment": "Copia este archivo a ~/.claude-projects-hub/jira_watch.json. creds_file apunta a un JSON con base_url, email y api_token (tambien acepta confluence_url, confluence_email y confluence_api_token). jql vacio = tarjetas asignadas a ti, sin resolucion y no terminadas. etapas: estado de Jira -> etapa del tablero (entrada, desarrollo, pendiente_negocio, qa, uat, documentar, listo_prod, cerrado). Con el mapa, el vigia avisa cuando Jira devuelve o cierra una tarjeta; sin el, toma como cierre cualquier tarjeta con resolucion, y hay flujos que la ponen antes de terminar.",
+  "_comment": "Copia este archivo a ~/.claude-projects-hub/jira_watch.json. creds_file apunta a un JSON con base_url, email y api_token (tambien acepta confluence_url, confluence_email y confluence_api_token). jql vacio = tarjetas asignadas a ti, sin resolucion y no terminadas.",
   "creds_file": "~/.claude/atlassian-creds.json",
   "jql": "",
-  "poll_seconds": 300,
-  "etapas": {
-    "To Do": "entrada",
-    "In Progress": "desarrollo",
-    "In Review": "qa",
-    "Done": "cerrado"
-  }
+  "poll_seconds": 300
 }

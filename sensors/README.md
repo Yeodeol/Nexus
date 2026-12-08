@@ -24,12 +24,10 @@ credenciales se leen de `creds_file`, no se copian. JQL por defecto: asignadas a
 resolución y no terminadas.
 
 **Cambios en las tarjetas que ya están en el tablero.** Por cada tarea abierta con ref de Jira
-guarda una foto (estado, asignada, si está resuelta) en `tasks.checks.jira`. La primera foto no
-avisa nada; después, cada cambio queda en la traza (`kind='jira'`). Si Jira devuelve la tarjeta
-a una etapa anterior, se la asigna a otra persona o la cierra, además queda en `needs_user`.
-Para saber qué es "anterior" o "cerrada" usa el mapa `etapas` (estado de Jira → etapa del
-tablero). Sin el mapa, cualquier tarjeta con resolución cuenta como cerrada, y hay flujos que
-ponen resolución antes de terminar.
+guarda una foto (estado y asignada) en `tasks.checks.jira`. La primera foto no avisa nada;
+después, cada cambio queda en la traza (`kind='jira'`) con quién lo hizo, leído de la historia
+de la tarjeta. Si lo hizo otra persona, además queda en `needs_user`. El estado de Jira no
+cambia la etapa del tablero ni se deduce de ella: el panel los muestra lado a lado.
 
 ## task_watch.py
 

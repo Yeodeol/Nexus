@@ -19,9 +19,7 @@ import task_tracker as tt  # noqa: E402
 CONFIG = Path.home() / ".claude-projects-hub" / "jira_watch.json"
 DEFAULT_JQL = ("assignee = currentUser() AND resolution = Unresolved AND statusCategory != Done "
                "ORDER BY updated DESC")
-FIELDS = "summary,status,assignee,resolution"
-ETAPAS = ("entrada", "desarrollo", "pendiente_negocio", "qa", "uat", "documentar", "listo_prod",
-          "cerrado")
+FIELDS = "summary,status,assignee"
 JIRA_REF = re.compile(r"[A-Z][A-Z0-9]*-\d+")
 MAX_ERRORS = 10
 
@@ -70,6 +68,16 @@ def get_issue(cfg, key):
         raise
 
 
+def autor_del_cambio(cfg, key, campo):
+    ruta = f"rest/api/3/issue/{urllib.parse.quote(key)}/changelog"
+    total = _get(cfg, ruta, {"maxResults": 1}).get("total", 0)
+    historia = _get(cfg, ruta, {"startAt": max(0, total - 20), "maxResults": 20}).get("values", [])
+    for cambio in reversed(historia):
+        if any(item.get("field") == campo for item in cambio.get("items", [])):
+            return cambio.get("author") or {}
+    return {}
+
+
 def sync(conn, issues, dry_run=False):
     tt.ensure_schema(conn)
     nuevas = []
@@ -90,34 +98,28 @@ def sync(conn, issues, dry_run=False):
     return nuevas
 
 
-def foto(fields, yo):
-    asignada = fields.get("assignee") or {}
+def foto(fields):
     return {"status": (fields.get("status") or {}).get("name", ""),
-            "asignada": asignada.get("displayName", ""),
-            "mia": bool(yo) and asignada.get("accountId") == yo,
-            "resuelta": bool(fields.get("resolution"))}
+            "asignada": (fields.get("assignee") or {}).get("displayName", "")}
 
 
-def _aviso_etapa(ahora, etapa_tablero, etapas):
-    etapa = etapas.get(ahora["status"], "")
-    if etapa == "cerrado" or (not etapa and ahora["resuelta"]):
-        return f"Jira la cerro ({ahora['status']}): ¿la cerramos en el tablero?"
-    if etapa in ETAPAS and etapa_tablero in ETAPAS and ETAPAS.index(etapa) < ETAPAS.index(
-            etapa_tablero):
-        return f"Jira la devolvio a {ahora['status']} y en el tablero va en {etapa_tablero}"
-    return ""
+def _quien(autor, yo):
+    return "tu" if yo and autor.get("accountId") == yo else (autor.get("displayName") or "alguien")
 
 
-def diferencias(antes, ahora, etapa_tablero, etapas):
-    textos, aviso = [], ""
-    if ahora["status"] != antes["status"]:
-        textos.append(f"jira: {antes['status']} -> {ahora['status']}")
-        aviso = _aviso_etapa(ahora, etapa_tablero, etapas)
-    if ahora["asignada"] != antes["asignada"]:
-        textos.append(f"jira: asignada a {ahora['asignada'] or 'nadie'}")
-        if antes["mia"] and not ahora["mia"]:
-            aviso = f"Jira la asigno a {ahora['asignada'] or 'nadie'}: ¿la sacamos del tablero?"
-    return textos, aviso
+def diferencias(antes, ahora, autor_de, yo):
+    textos, avisos = [], []
+    if ahora["status"] != antes.get("status"):
+        quien = _quien(autor_de("status"), yo)
+        textos.append(f"jira: {antes.get('status')} -> {ahora['status']} ({quien})")
+        if quien != "tu":
+            avisos.append(f"{quien} la movio en Jira a {ahora['status']}")
+    if ahora["asignada"] != antes.get("asignada"):
+        quien = _quien(autor_de("assignee"), yo)
+        textos.append(f"jira: asignada a {ahora['asignada'] or 'nadie'} ({quien})")
+        if quien != "tu":
+            avisos.append(f"{quien} la asigno en Jira a {ahora['asignada'] or 'nadie'}")
+    return textos, " · ".join(avisos)
 
 
 def _registrar(conn, tarea, checks, textos, aviso):
@@ -134,11 +136,11 @@ def _registrar(conn, tarea, checks, textos, aviso):
         tt.event(conn, ref, "te_necesita", aviso, "")
 
 
-def seguir_cambios(conn, issues, leer_issue, yo, etapas, dry_run=False):
+def seguir_cambios(conn, issues, leer_issue, autor_de, yo, dry_run=False):
     tt.ensure_schema(conn)
     asignadas = {i["key"].upper(): i for i in issues}
     cambios = []
-    tareas = conn.execute("SELECT ref, status, needs_user, checks FROM tasks "
+    tareas = conn.execute("SELECT ref, needs_user, checks FROM tasks "
                           "WHERE status<>'cerrado'").fetchall()
     for tarea in tareas:
         ref = tarea["ref"]
@@ -148,10 +150,11 @@ def seguir_cambios(conn, issues, leer_issue, yo, etapas, dry_run=False):
         if issue is None:
             continue
         checks = json.loads(tarea["checks"] or "{}")
-        antes, ahora = checks.get("jira"), foto(issue.get("fields") or {}, yo)
+        antes, ahora = checks.get("jira"), foto(issue.get("fields") or {})
         if ahora == antes:
             continue
-        textos, aviso = diferencias(antes, ahora, tarea["status"], etapas) if antes else ([], "")
+        textos, aviso = (diferencias(antes, ahora, lambda campo: autor_de(ref, campo), yo)
+                         if antes else ([], ""))
         if textos or aviso:
             cambios.append({"ref": ref, "cambios": textos, "aviso": aviso})
         if not dry_run:
@@ -166,15 +169,15 @@ def run_once(cfg, dry_run=False):
     yo = _get(cfg, "rest/api/3/myself").get("accountId", "")
     with closing(so.db()) as conn:
         nuevas = sync(conn, issues, dry_run)
-        cambios = seguir_cambios(conn, issues, lambda key: get_issue(cfg, key), yo,
-                                 cfg.get("etapas") or {}, dry_run)
+        cambios = seguir_cambios(conn, issues, lambda key: get_issue(cfg, key),
+                                 lambda key, campo: autor_del_cambio(cfg, key, campo), yo, dry_run)
     return {"nuevas": nuevas, "cambios": cambios}
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Lleva las tarjetas de Jira asignadas al tablero de tareas (estado entrada) y "
-                    "registra los cambios de las que ya estan (estado, asignacion, cierre). "
+                    "registra los cambios de las que ya estan (estado y asignacion, y quien los hizo). "
                     "Exit 0 = hay novedades (JSON en stdout), 3 = nada nuevo, 2 = error.")
     modo = ap.add_mutually_exclusive_group()
     modo.add_argument("--once", action="store_true", help="un chequeo y sale (default)")

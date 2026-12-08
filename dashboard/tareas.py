@@ -113,8 +113,10 @@ def _marcas_html(t):
 
 def _estado_html(item, extra=""):
     marcas = _marcas_html(item) if item["status"] != "entrada" else ""
+    jira = (json.loads(item.get("checks") or "{}").get("jira") or {}).get("status")
+    jira = f"<span class='chip mk-jira'>Jira: {esc(jira)}</span>" if jira else ""
     return (f"<span class='chip t-{esc(item['status'])}'>"
-            f"{esc(ETIQUETA.get(item['status'], item['status']))}</span>{extra}{marcas}")
+            f"{esc(ETIQUETA.get(item['status'], item['status']))}</span>{jira}{extra}{marcas}")
 
 
 def _estados_html(t, pide):

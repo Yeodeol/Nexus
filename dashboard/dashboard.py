@@ -565,6 +565,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .statusbar{display:flex;gap:6px;flex-wrap:wrap;margin:.2rem 0 .7rem;}
   .sesline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:2px 0;}
   .t-entrada,.ss-abierta{color:var(--info);border-color:var(--info);}
+  .mk-jira{color:var(--text2);border-style:dashed;margin-left:4px;}
   .t-desarrollo,.t-qa,.t-uat,.t-documentar,.ss-trabajando,.mk-pendiente{color:var(--orange);
        border-color:var(--orange);background:rgba(245,130,31,.09);}
   .t-pendiente_negocio,.mk-falta{color:#C0392B;border-color:#C0392B;}

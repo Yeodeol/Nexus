@@ -185,17 +185,19 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   - El listener corre la sincronización de `jira_watch` en cada `--once`, o sea cada hora con
     la tarea programada, y cada hora en modo daemon. Sin tokens. La líder sigue con su
     `--wait`; las dos son idempotentes.
-  - Foto por tarjeta en `tasks.checks.jira`. La primera no avisa nada; cada cambio queda como
-    evento `jira`. Devuelta, reasignada o cerrada pasa además a `needs_user`.
-  - Mapa `etapas` en la config local: en el Jira del equipo, pasar a UAT ya pone resolución,
-    así que sin el mapa cada tarea en UAT se leería como cerrada. Los nombres de estados van
-    en la config local, no en el repo.
+  - Foto por tarjeta en `tasks.checks.jira` (estado y asignada). La primera no avisa nada;
+    cada cambio queda como evento `jira` con quién lo hizo, leído del changelog de la tarjeta.
+  - **El estado de Jira y la etapa del tablero se mantienen separados.** Un estado de Jira no
+    dice en qué va el trabajo propio: en el Jira del equipo, pasar a UAT ya pone resolución
+    "Listo", y eso solo significa que la tarjeta pasó a depender de quien prueba. Se descartó
+    un mapa estado de Jira → etapa (primera versión): mezclaba las dos cosas. El criterio es
+    quién hizo el cambio: si lo hizo el usuario o sus sesiones (misma cuenta), queda en la
+    historia; si fue otra persona, pasa a `needs_user` con su nombre. El panel muestra el
+    estado de Jira al lado de la etapa, sin traducirlo.
   - Se descartó una consulta JQL por `key in (...)`: una clave inexistente hace fallar toda la
     consulta. Una tarjeta que sale de la lista de asignadas se lee sola por su clave; un 404
     se ignora.
-  - Un avance en Jira no pide nada: lo normal es que la sesión de la tarea mueva Jira antes que
-    el tablero. El vigía del tablero sí lo avisa en modo externo (un "pasó a producción" puede
-    ser la aprobación de negocio).
+  - El vigía del tablero avisa los eventos `jira` en modo externo, también los propios.
 
 ## 3. Flujos y arquitectura
 

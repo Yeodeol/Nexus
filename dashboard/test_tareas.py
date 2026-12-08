@@ -79,11 +79,12 @@ class TareasTestCase(unittest.TestCase):
         con = hub()
         con.execute("ALTER TABLE tasks ADD COLUMN checks TEXT DEFAULT '{}'")
         marcas = {"calidad": {"nota": "7,0", "etapa": "qa"}, "aviso_slack": "pendiente",
-                  "horas": ["desarrollo", "qa"]}
+                  "horas": ["desarrollo", "qa"], "jira": {"status": "Awaiting UAT"}}
         con.execute("UPDATE tasks SET checks=? WHERE ref='RC-3'", (json.dumps(marcas),))
         out = tareas.render(tareas.collect(con, AHORA), AHORA)
         for texto in ("calidad 7,0 en QA", "aviso Slack pendiente", "horas: Desarrollo, QA",
-                      "calidad sin revisar"):
+                      "calidad sin revisar", "<span class='chip t-qa'>QA</span>"
+                      "<span class='chip mk-jira'>Jira: Awaiting UAT</span>"):
             self.assertIn(texto, out)
 
     def test_partes_por_proyecto(self):
