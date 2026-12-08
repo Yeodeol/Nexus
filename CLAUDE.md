@@ -253,6 +253,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   filtro transversal (texto + proyecto + solo abiertos) que aplica a la pestaña activa.
   Paleta naranjo `#F5821F` y navy `#1D2233`, la misma de los documentos internos: el panel
   se mira al lado de ellos.
+  **Arranque (2026-12-08):** un solo proceso, desde el checkout principal (decisión del
+  usuario: ruta estable que no depende de un worktree). Lo lanza el acceso directo
+  `Nexus Dashboard.lnk` de la carpeta Inicio de Windows (`pythonw` de Python 3.11, sin
+  consola). Se descartó una tarea programada como la del listener: registrarla da "Acceso
+  denegado" sin administrador. Un cambio del panel se ve recién tras mergear a main y
+  reiniciar el proceso.
 - **Observaciones de sesión:** SessionEnd → `observer/session_observer.py` → fila `raw` en
   `observations` (con `transcript_path`). En idle, el listener resume hasta
   `observations_per_cycle` por ciclo con `claude -p` de **texto puro** (sin tools ni repo:

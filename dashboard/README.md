@@ -46,6 +46,9 @@ python dashboard\dashboard.py --port 9000
 python dashboard\dashboard.py --once     # imprime el HTML una vez y sale
 ```
 
+Arranca solo al iniciar sesión en Windows: acceso directo `Nexus Dashboard.lnk` en la
+carpeta Inicio (`shell:startup`), con `pythonw` y el `dashboard.py` del checkout principal.
+
 El panel se regenera leyendo la BD en cada request, así siempre está fresco. El
 front hace polling a `/version` (el `mtime` de la BD) y recarga solo cuando algo
 cambia, sin recargar a ciegas.
