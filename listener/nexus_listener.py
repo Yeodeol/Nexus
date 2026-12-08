@@ -41,6 +41,7 @@ from pathlib import Path
 DB_PATH = Path.home() / ".claude-projects-hub" / "hub.db"
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
 RUNS_DIR = Path.home() / ".claude-projects-hub" / "listener-runs"
+LOG_PATH = Path.home() / ".claude-projects-hub" / "nexus_listener.log"
 
 # El daemon corre con pythonw (sin consola): sin este flag, CADA subproceso (git,
 # claude) abriria una ventana de consola visible que aparece y se cierra.
@@ -107,7 +108,14 @@ DISALLOWED_TOOLS = ["Write", "Edit", "NotebookEdit", "Bash"]
 
 
 def log(msg):
-    print(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}", flush=True)
+    print(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
+
+
+def salida_sin_consola(log_path=LOG_PATH):
+    if sys.stdout is None:
+        sys.stdout = open(log_path, "a", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(log_path.with_suffix(".err.log"), "a", encoding="utf-8")
 
 
 def now_iso():
@@ -910,6 +918,7 @@ def main():
     ap.add_argument("--git-sync", action="store_true",
                     help="fuerza el sync de repos (git_sync_projects) ahora (ignora calendario)")
     args = ap.parse_args()
+    salida_sin_consola()
 
     if not DB_PATH.exists():
         raise SystemExit(f"No existe la BD del hub: {DB_PATH}")

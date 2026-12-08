@@ -287,6 +287,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   vencido; todo refresh de fichas y resumen de observaciones falló (1.734 + 119 corridas en
   `auto_runs`). Se resolvió con `claude /login`. Mirar `auto_runs` con `status='error'` si las
   fichas dejan de actualizarse.
+- **Pasadas horarias sin registro (2026-12-08):** la tarea programada corre `--once` con
+  `pythonw`, que no tiene consola: `sys.stdout` es `None` y todo `log()` se perdía, también el
+  de la sincronización de Jira. Un error de Jira pasaba inadvertido. Ahora `main()` llama a
+  `salida_sin_consola()`, que solo sin consola apunta stdout y stderr a
+  `nexus_listener.log` / `.err.log`, los mismos del daemon, y `log()` pone la fecha. El
+  archivo no rota: unas pocas líneas por hora.
 - **Nodo fantasma en el grafo:** un proyecto se auto-consultó 2 veces pasando el nombre de
   su CARPETA (distinto del nombre del proyecto) como `from_project`, y
   `_log_interaction` inserta el string sin validar contra `projects`, así que el grafo —que

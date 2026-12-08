@@ -61,5 +61,28 @@ class JiraSyncTestCase(unittest.TestCase):
             self.assertEqual(nl.jira_sync(config=self.config)["nuevas"], [1])
 
 
+class SalidaSinConsolaTestCase(unittest.TestCase):
+    def test_sin_consola_cada_pasada_queda_en_el_log_con_fecha(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log_path = Path(tmp.name) / "nexus_listener.log"
+        with mock.patch.object(sys, "stdout", None), mock.patch.object(sys, "stderr", None):
+            nl.salida_sin_consola(log_path)
+            nl.log("Listo.")
+            print("fallo", file=sys.stderr)
+            sys.stdout.close()
+            sys.stderr.close()
+        self.assertRegex(log_path.read_text(encoding="utf-8"),
+                         r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] Listo\.\n$")
+        self.assertEqual((Path(tmp.name) / "nexus_listener.err.log").read_text(encoding="utf-8"),
+                         "fallo\n")
+
+    def test_con_consola_no_toca_la_salida(self):
+        antes = sys.stdout
+        nl.salida_sin_consola(Path("no-se-crea.log"))
+        self.assertIs(sys.stdout, antes)
+        self.assertFalse(Path("no-se-crea.log").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,7 +96,8 @@ Crea un acceso directo en el escritorio que lo dispare:
 $ws=New-Object -ComObject WScript.Shell; $l=$ws.CreateShortcut("$([Environment]::GetFolderPath('Desktop'))\Nexus Listener (ON-OFF).lnk"); $l.TargetPath="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"; $l.Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "'+$PSScriptRoot+'\nexus_toggle.ps1"'; $l.WorkingDirectory=$PSScriptRoot; $l.Save()
 ```
 
-Logs del daemon: `~/.claude-projects-hub/nexus_listener.log` (y `.err.log`). Bajá
+Logs del daemon y de las pasadas `--once` con `pythonw` (tarea programada):
+`~/.claude-projects-hub/nexus_listener.log` (y `.err.log`), con fecha y hora por línea. Bajá
 `poll_interval` en `config.json` si querés que escuche aún más seguido que cada 15s.
 
 ## Cómo lo gatilla una sesión
