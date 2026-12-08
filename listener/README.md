@@ -28,6 +28,12 @@ bitácora (`auto_runs`, visible con `list_auto_runs` y en el dashboard).
   Pensado para repos donde sos consumidor (otro equipo desarrolla). `--git-sync` fuerza ahora.
 - **Respaldo de `hub.db`** → una copia por día en `~/.claude-projects-hub/backups/hub-AAAAMMDD.db`
   (API `backup` de sqlite, segura con la base en uso). Guarda las últimas `backup_keep_days`.
+- **Limpieza diaria** (`limpieza.py`) → una vez al día: Docker (contenedores detenidos de más
+  de 24 h, imágenes colgadas, caché de build), MySQL local `127.0.0.1:3306` (réplicas del CI
+  `<x>_ci_<y>` de más de 6 h y binlogs de más de `limpieza_binlogs_dias`) y tamaño del vhdx de
+  Docker y espacio libre de C:. Log en `~/.claude-projects-hub/limpieza.log` y una fila por
+  componente y día en `auto_runs` (`limpieza-docker|mysql|disco`). Manual:
+  `python listener/limpieza.py [--borrar <base> ...]`.
 - **Jira** → si existe `~/.claude-projects-hub/jira_watch.json`, corre la misma sincronización
   que `sensors/jira_watch.py --once` (tarjetas nuevas y cambios): en cada `--once` y cada hora
   en modo daemon. Un error de Jira se registra en el log y no detiene el listener.
@@ -65,6 +71,9 @@ Copiá `config.example.json` a `config.json` (este último está *gitignored*) y
   los proyectos donde sos consumidor pasivo.
 - `git_sync_hours`: cada cuántas horas corre el sync (0 = desactivado).
 - `backup_keep_days`: cuántos respaldos diarios de `hub.db` se guardan (0 = sin respaldo).
+- `limpieza_diaria`: activa la limpieza diaria. `limpieza_vhdx_max_gb` / `limpieza_c_min_libre_gb`:
+  umbrales del aviso. `limpieza_volumenes_anonimos`: borra los volúmenes anónimos sin uso
+  (default no: solo los lista). `limpieza_binlogs_dias`: purga binlogs más viejos (0 = no).
 
 Override del modelo por entorno: `NEXUS_RESOLVER_MODEL`.
 

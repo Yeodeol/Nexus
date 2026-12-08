@@ -38,6 +38,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import limpieza
+
 DB_PATH = Path.home() / ".claude-projects-hub" / "hub.db"
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
 RUNS_DIR = Path.home() / ".claude-projects-hub" / "listener-runs"
@@ -75,6 +77,11 @@ DEFAULTS = {
     "observations_per_cycle": 2,    # max resumenes por ciclo idle (no monopolizar el idle)
     "observation_dialogue_chars": 12000,  # cuanto dialogo del transcript se le pasa al modelo
     "backup_keep_days": 7,
+    "limpieza_diaria": True,
+    "limpieza_vhdx_max_gb": 40,
+    "limpieza_c_min_libre_gb": 50,
+    "limpieza_volumenes_anonimos": False,
+    "limpieza_binlogs_dias": 7,
 }
 
 # Allowlist ESTRECHA de tools del agente: solo lectura + tools del hub necesarias para
@@ -864,6 +871,19 @@ def backup_hub(cfg, today=None):
     return str(target)
 
 
+def limpieza_diaria(cfg):
+    if not cfg.get("limpieza_diaria"):
+        return
+    conn = db()
+    try:
+        for texto in limpieza.diaria(conn, cfg):
+            log(f"Limpieza: {texto}")
+    except OSError as exc:
+        log(f"Limpieza: no se pudo completar ({exc}).")
+    finally:
+        conn.close()
+
+
 def jira_sync(dry_run=False, config=None):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sensors"))
     import jira_watch
@@ -943,6 +963,7 @@ def main():
 
     if not args.dry_run:
         backup_hub(cfg)
+        limpieza_diaria(cfg)
 
     if args.once or args.dry_run:
         jira_sync(args.dry_run)
@@ -966,6 +987,7 @@ def main():
             backup_hub(cfg)
             if time.monotonic() >= next_jira:
                 jira_sync()
+                limpieza_diaria(cfg)
                 next_jira = time.monotonic() + JIRA_SYNC_SECONDS
             git_sync_cycle(cfg, project_filter, False, force=force_git)
             force_git = False

@@ -149,6 +149,20 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
     de producción. Calibrado con las observaciones reales.
   - Respaldo diario de `hub.db` desde el listener (API `backup` de sqlite, rotación
     `backup_keep_days`), aprovechando la tarea programada que ya existe.
+- **Limpieza diaria de Docker y BD de prueba (NX-005, 2026-12-08):** `listener/limpieza.py`,
+  enganchada al listener como el respaldo (una tarea programada nueva da "Acceso denegado").
+  - Una fila por componente y día en `auto_runs` (`limpieza-docker|mysql|disco`). Si Docker o
+    MySQL están apagados queda `apagado` y se reintenta cada hora hasta encontrarlos arriba; el
+    log anota el apagado una sola vez. A la hora del logon suelen estar apagados.
+  - Docker: contenedores detenidos creados hace más de 24 h, imágenes colgadas y caché de
+    build. Volúmenes con nombre nunca; los anónimos se listan y solo se borran con
+    `limpieza_volumenes_anonimos`. Las imágenes sin uso con tag (7,7 GB hoy) no se tocan.
+  - MySQL solo en `127.0.0.1:3306`, por SQL (nunca carpetas): réplicas `<x>_ci_<y>` con tablas
+    creadas hace más de 6 h (no corta un phpunit en curso) y binlogs de más de 7 días
+    (decisión del usuario: 7,7 GB). Protegidas: `warren_test` y las del sistema. `--borrar`
+    para borrados únicos; tampoco toca las protegidas.
+  - El vhdx no se compacta solo (Docker parado + administrador): el aviso trae el comando
+    `diskpart`, no probado.
 - **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
   en_uat`. Etapas: `entrada → desarrollo → pendiente_negocio → qa → uat → documentar →
   listo_prod → cerrado`. Las cuatro que existen en el Jira del equipo (desarrollo, pendiente
@@ -372,6 +386,11 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   usuario las edite.
 - **Triage humano** de los handoffs `pending` acumulados (9 al 2026-07-08, bajó de ~13).
 - **Retirar el panel anterior (:8787)** cuando la pestaña Tareas lo cubra.
+- **Limpieza (NX-005):** decidir los 7 volúmenes anónimos sin uso (~1,5 GB, del 03 al 07-12),
+  los 13 `*_vendor_data` con nombre de réplicas del CI (~3 GB, la regla no los toca) y las
+  imágenes sin uso con tag. `crm_10_05_2026` (26 GB, app CRM local) y `faas_rc4176` (worktree
+  RC-4176) se dejaron porque están en uso. La carpeta `crm_4_10_2023` no es una base para
+  MySQL: no se borra a mano. El aviso de umbral queda en el log y en `auto_runs`; sin push.
 - **Cambios de Jira sin probar con un cambio real:** la primera foto quedó tomada; la prueba
   es la primera devolución o reasignación hecha por otra persona.
 - **Partes sin probar con un requerimiento real:** el primero que cruce proyectos valida el
