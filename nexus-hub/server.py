@@ -1440,6 +1440,15 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
     return f"Tarea {ref} {accion}."
 
 
+def _pedido_al_usuario(t, sesiones):
+    esperando = [s for s in sesiones if s["state"] == "esperando_te"]
+    if not (t["needs_user"] or esperando):
+        return None
+    primera = esperando[0] if esperando else {"project": "", "detail": ""}
+    return {"ref": t["ref"], "project": t["project"] or primera["project"],
+            "que": t["needs_user"] or primera["detail"] or "sesion esperando respuesta"}
+
+
 @mcp.tool()
 def task_list(status: str = "", project: str = "", include_closed: bool = False) -> str:
     """Tablero de tareas en vivo: cuantas hay por estado, que esta esperando al usuario
@@ -1473,11 +1482,9 @@ def task_list(status: str = "", project: str = "", include_closed: bool = False)
             continue
         t["sesiones"] = ses
         tareas.append(t)
-        esperando = [s for s in ses if s["state"] == "esperando_te"]
-        if t["needs_user"] or esperando:
-            te_necesitan.append({
-                "ref": t["ref"], "project": t["project"] or esperando[0]["project"],
-                "que": t["needs_user"] or esperando[0]["detail"] or "sesion esperando respuesta"})
+        pedido = _pedido_al_usuario(t, ses)
+        if pedido:
+            te_necesitan.append(pedido)
     sin_tarea = [s for s in por_ref.get("", []) if not project or s["project"] == project]
     te_necesitan += [{"ref": "", "project": s["project"], "session_id": s["session_id"],
                       "que": s["detail"] or "sesion esperando respuesta"}

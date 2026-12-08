@@ -312,6 +312,9 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `UserPromptSubmit`/`Stop` ese código bloquea el prompt o el cierre del turno. Solución: se
   registra con la guarda `os.path.isfile(p) and runpy.run_path(...)` (ver `observer/README.md`).
 
+- **`task_list` caía con "list index out of range" (NX-004):** una tarea con `needs_user` y
+  sin proyecto ni sesión `esperando_te` (caso `slack-manuela`) leía `esperando[0]` vacía para
+  sacar el proyecto. Ahora queda en `""`. El panel (`tareas.py`) no falla igual.
 - **Tarjetas resueltas en el sensor de Jira:** `statusCategory != Done` no bastaba: en el
   proyecto de mesa de ayuda "Resuelto" y "Cerrado" no son categoría Done. El JQL por defecto
   suma `resolution = Unresolved`.
