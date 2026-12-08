@@ -563,6 +563,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
   .ref{white-space:nowrap;}
   .statusbar{display:flex;gap:6px;flex-wrap:wrap;margin:.2rem 0 .7rem;}
+  :where(.statusbar button){background:none;font-family:inherit;cursor:pointer;}
+  .statusbar .chip[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px;}
+  .statusbar:has([aria-pressed=true]) .chip[aria-pressed=false]{opacity:.45;}
   .sesline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:2px 0;}
   .t-entrada,.ss-abierta{color:var(--info);border-color:var(--info);}
   .mk-jira{color:var(--text2);border-style:dashed;margin-left:4px;}
@@ -655,7 +658,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   var tabs=[].slice.call(document.querySelectorAll('nav.tabs button'));
   var q=document.getElementById('fq'), proj=document.getElementById('fproj'),
       open=document.getElementById('fopen'), count=document.getElementById('fcount');
-  var current='tareas';
+  var current='tareas', estado='';
+  var chips=[].slice.call(document.querySelectorAll('.statusbar [data-estado]'));
 
   function pane(){ return document.getElementById('p-'+current); }
 
@@ -669,34 +673,45 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   }
 
   function apply(){
-    var text=q.value.trim().toLowerCase(), p=proj.value, o=open.checked && current==='req';
+    var text=q.value.trim().toLowerCase(), p=proj.value, o=open.checked && current==='req',
+        e=current==='tareas' ? estado : null;
     var items=pane().querySelectorAll('[data-projects]');
-    var shown=0;
+    var shown=0, total=0;
+    chips.forEach(function(c){ c.setAttribute('aria-pressed', c.dataset.estado===estado); });
     items.forEach(function(el){
-      var ps=(el.dataset.projects||'').split(',');
-      var hide = (p && ps.indexOf(p)<0)
-              || (o && el.dataset.status!=='abierto')
+      var ps=(el.dataset.projects||'').split(','), st=el.dataset.status;
+      var archivada = e==='' && st==='cerrado';
+      var hide = archivada
+              || (e && st && st!==e)
+              || (p && ps.indexOf(p)<0)
+              || (o && st!=='abierto')
               || (text && el.textContent.toLowerCase().indexOf(text)<0);
       el.hidden = hide;
+      if(!archivada){ total++; }
       if(!hide){ shown++; }
     });
-    count.textContent = items.length ? shown+' de '+items.length : '';
+    count.textContent = total ? shown+' de '+total : '';
     pane().querySelectorAll('.noresult').forEach(function(n){ n.remove(); });
-    if(items.length && !shown){
+    if(total && !shown){
       var d=document.createElement('p');
       d.className='noresult'; d.textContent='Nada coincide con el filtro.';
       pane().appendChild(d);
     }
-    try{ localStorage.setItem('nexusFilter',JSON.stringify({q:q.value,p:p,o:open.checked})); }catch(e){}
+    try{ localStorage.setItem('nexusFilter',
+           JSON.stringify({q:q.value,p:p,o:open.checked,e:estado})); }catch(err){}
   }
 
   tabs.forEach(function(b){ b.addEventListener('click',function(){ show(b.dataset.tab); }); });
   [q,proj,open].forEach(function(el){ el.addEventListener('input',apply); });
+  chips.forEach(function(c){ c.addEventListener('click',function(){
+    estado = estado===c.dataset.estado ? '' : c.dataset.estado; apply();
+  }); });
 
   try{
     var s=JSON.parse(localStorage.getItem('nexusFilter')||'{}');
     if(s.q){ q.value=s.q; } if(s.p){ proj.value=s.p; } if(s.o){ open.checked=true; }
-  }catch(e){}
+    if(s.e){ estado=s.e; }
+  }catch(err){}
   show((location.hash||'#tareas').slice(1));
 })();
 (function(){

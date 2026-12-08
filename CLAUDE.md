@@ -240,6 +240,14 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   marcas, partes por proyecto, `needs_user`, notas),
   `task_list` ("¿cuántas en desarrollo?", "¿qué espera por mí?") y `task_trace`. Se ve en la
   pestaña Tareas del panel, que es la pestaña por defecto.
+- **Filtro por etapa en la pestaña Tareas (NX-003, 2026-12-08):** cada chip de etapa es un
+  botón que deja solo las tareas de esa etapa; otro clic lo quita. Convive con texto y
+  proyecto y se guarda en `localStorage` con ellos, porque el auto-reload recarga la página
+  cada vez que cambia `hub.db`. Las cerradas se renderizan siempre (`collect` las entrega en
+  `cerradas`, aparte de `tareas`, para no tocar la métrica de abiertas) y quedan ocultas
+  salvo con el chip Cerrado. No cuentan en el "X de Y" sin ese filtro. El filtro no toca
+  "Te necesitan" ni "Sesiones sin tarea". Se descartó ponerlo en el hash: el hash ya lleva
+  la pestaña y el filtro de texto tampoco va ahí.
 - **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
   pestañas (Tareas / Pendientes / Requerimientos / Mapa / Actividad, en el hash de la URL) con un
   filtro transversal (texto + proyecto + solo abiertos) que aplica a la pestaña activa.
