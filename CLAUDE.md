@@ -163,6 +163,10 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
     para borrados únicos; tampoco toca las protegidas.
   - El vhdx no se compacta solo (Docker parado + administrador): el aviso trae el comando
     `diskpart`, no probado.
+  - Errores sin excepción a propósito: `correr` devuelve rc -1 con el motivo como stderr, y
+    `mysql_arriba` devuelve False (= "apagado"); cada componente escribe el motivo en el log
+    y en `auto_runs` (`limpiar_docker`, `leer_bases`, `borrar_replicas`, `purgar_binlogs`).
+    Así un Docker o MySQL caído no corta la pasada horaria del listener.
 - **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
   en_uat`. Etapas: `entrada → desarrollo → pendiente_negocio → qa → uat → documentar →
   listo_prod → cerrado`. Las cuatro que existen en el Jira del equipo (desarrollo, pendiente

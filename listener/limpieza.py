@@ -105,8 +105,9 @@ def volumenes(cfg):
 
 
 def limpiar_docker(cfg):
-    if correr([DOCKER, "info", "--format", "{{.ServerVersion}}"], 60)[0] != 0:
-        return "apagado", "Docker: apagado, no se limpió."
+    rc, _, err = correr([DOCKER, "info", "--format", "{{.ServerVersion}}"], 60)
+    if rc != 0:
+        return "apagado", f"Docker: apagado, no se limpió ({ultima_linea(err)})."
     borrados, liberado, errores = podar_docker()
     partes = [f"borró {len(borrados)} contenedor(es) detenido(s) ({', '.join(borrados)})"] if borrados else []
     if liberado:
@@ -136,10 +137,7 @@ def leer_bases():
 
 
 def peso_carpeta(carpeta):
-    try:
-        return sum(f.stat().st_size for f in Path(carpeta).rglob("*") if f.is_file())
-    except OSError:
-        return 0
+    return sum(f.stat().st_size for f in Path(carpeta).rglob("*") if f.is_file())
 
 
 def borrar_replicas(bases, extra):
@@ -207,13 +205,13 @@ def escribir_log(texto):
         f.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {texto}\n")
 
 
-def registrar(conn, tipo, dia, estado, texto, limite):
+def registrar(conn, tipo, dia, estado, texto):
     ahora = datetime.now().isoformat()
     conn.execute(
         "INSERT INTO auto_runs(item_type, item_id, project, status, attempts, result, created_at, "
         "finished_at) VALUES (?, ?, '*', ?, 1, ?, ?, ?) ON CONFLICT(item_type, item_id) DO UPDATE "
         "SET status=excluded.status, result=excluded.result, attempts=attempts+1, "
-        "finished_at=excluded.finished_at", (tipo, dia, estado, texto[:limite], ahora, ahora))
+        "finished_at=excluded.finished_at", (tipo, dia, estado, texto, ahora, ahora))
     conn.commit()
 
 
@@ -230,7 +228,7 @@ def diaria(conn, cfg, hoy=None, forzar=False):
         if fila and fila[0] == estado and estado in REINTENTAR and not forzar:
             continue
         escribir_log(texto)
-        registrar(conn, tipo, dia, estado, texto, cfg.get("result_max_chars", 2000))
+        registrar(conn, tipo, dia, estado, texto[:cfg.get("result_max_chars", 2000)])
         hechas.append(texto)
     return hechas
 
