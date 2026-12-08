@@ -1476,7 +1476,8 @@ def task_list(status: str = "", project: str = "", include_closed: bool = False)
         esperando = [s for s in ses if s["state"] == "esperando_te"]
         if t["needs_user"] or esperando:
             te_necesitan.append({
-                "ref": t["ref"], "project": t["project"] or esperando[0]["project"],
+                "ref": t["ref"],
+                "project": t["project"] or (esperando[0]["project"] if esperando else ""),
                 "que": t["needs_user"] or esperando[0]["detail"] or "sesion esperando respuesta"})
     sin_tarea = [s for s in por_ref.get("", []) if not project or s["project"] == project]
     te_necesitan += [{"ref": "", "project": s["project"], "session_id": s["session_id"],

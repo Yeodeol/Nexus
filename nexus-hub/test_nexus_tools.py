@@ -229,6 +229,12 @@ class TasksTestCase(unittest.TestCase):
         self.assertEqual(que, {("RC-1", "permiso para Bash"), ("RC-2", "aprobar alcance"),
                                ("", "sesion esperando respuesta")})
 
+    def test_list_con_pedido_sin_proyecto_ni_sesion(self):
+        server.task_upsert("slack-manuela", needs_user="responder a Manuela")
+        out = json.loads(server.task_list())
+        self.assertEqual(out["te_necesitan"], [{"ref": "slack-manuela", "project": "",
+                                                "que": "responder a Manuela"}])
+
     def test_list_filtra_por_proyecto_de_la_sesion(self):
         server.task_upsert("RC-1", status="desarrollo", project="alpha")
         self.sesion("s1", "RC-1", "beta", "trabajando")
