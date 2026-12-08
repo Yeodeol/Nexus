@@ -17,5 +17,10 @@
   "observation_timeout": 120,
   "observations_per_cycle": 2,
   "observation_dialogue_chars": 12000,
-  "backup_keep_days": 7
+  "backup_keep_days": 7,
+  "limpieza_diaria": true,
+  "limpieza_vhdx_max_gb": 40,
+  "limpieza_c_min_libre_gb": 50,
+  "limpieza_volumenes_anonimos": false,
+  "limpieza_binlogs_dias": 7
 }
