@@ -179,6 +179,25 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
     depende de sus partes y el bloqueo por etapa lo cubre.
   - El cómo resolver lo decide `/orquestar` en la sesión principal, con OK del usuario. El
     contrato viaja como handoff, y las sesiones conversan a través de la líder.
+- **Jira sin sesión líder y cambios de tarjetas (2026-12-07).** Sin la líder abierta nadie
+  miraba Jira, y ni con ella se veían los cambios de una tarjeta ya importada (devuelta,
+  reasignada, cerrada).
+  - El listener corre la sincronización de `jira_watch` en cada `--once`, o sea cada hora con
+    la tarea programada, y cada hora en modo daemon. Sin tokens. La líder sigue con su
+    `--wait`; las dos son idempotentes.
+  - Foto por tarjeta en `tasks.checks.jira` (estado y asignada). La primera no avisa nada;
+    cada cambio queda como evento `jira` con quién lo hizo, leído del changelog de la tarjeta.
+  - **El estado de Jira y la etapa del tablero se mantienen separados.** Un estado de Jira no
+    dice en qué va el trabajo propio: en el Jira del equipo, pasar a UAT ya pone resolución
+    "Listo", y eso solo significa que la tarjeta pasó a depender de quien prueba. Se descartó
+    un mapa estado de Jira → etapa (primera versión): mezclaba las dos cosas. El criterio es
+    quién hizo el cambio: si lo hizo el usuario o sus sesiones (misma cuenta), queda en la
+    historia; si fue otra persona, pasa a `needs_user` con su nombre. El panel muestra el
+    estado de Jira al lado de la etapa, sin traducirlo.
+  - Se descartó una consulta JQL por `key in (...)`: una clave inexistente hace fallar toda la
+    consulta. Una tarjeta que sale de la lista de asignadas se lee sola por su clave; un 404
+    se ignora.
+  - El vigía del tablero avisa los eventos `jira` en modo externo, también los propios.
 
 ## 3. Flujos y arquitectura
 
@@ -330,8 +349,8 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   usuario las edite.
 - **Triage humano** de los handoffs `pending` acumulados (9 al 2026-07-08, bajó de ~13).
 - **Retirar el panel anterior (:8787)** cuando la pestaña Tareas lo cubra.
-- **Etapas internas, para activarlas:** mergear esta rama, desplegar `nexus-hub/server.py`
-  en `mcp-servers` y reiniciar Claude. La primera llamada al MCP migra los estados viejos.
+- **Cambios de Jira sin probar con un cambio real:** la primera foto quedó tomada; la prueba
+  es la primera devolución o reasignación hecha por otra persona.
 - **Partes sin probar con un requerimiento real:** el primero que cruce proyectos valida el
   flujo `/orquestar` → partes → una sesión por repo → avisos de la líder.
 - **Modo externo sin probar en el celular:** depende de Remote Control conectado en la

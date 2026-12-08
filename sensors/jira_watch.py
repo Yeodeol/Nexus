@@ -3,6 +3,7 @@
 import argparse
 import base64
 import json
+import re
 import sys
 import time
 import urllib.error
@@ -18,6 +19,8 @@ import task_tracker as tt  # noqa: E402
 CONFIG = Path.home() / ".claude-projects-hub" / "jira_watch.json"
 DEFAULT_JQL = ("assignee = currentUser() AND resolution = Unresolved AND statusCategory != Done "
                "ORDER BY updated DESC")
+FIELDS = "summary,status,assignee"
+JIRA_REF = re.compile(r"[A-Z][A-Z0-9]*-\d+")
 MAX_ERRORS = 10
 
 
@@ -40,15 +43,39 @@ def load_config(path=CONFIG):
     return cfg
 
 
-def search(cfg):
-    query = urllib.parse.urlencode({"jql": cfg.get("jql") or DEFAULT_JQL,
-                                    "fields": "summary,status", "maxResults": 100})
+def _get(cfg, path, params=None):
+    query = f"?{urllib.parse.urlencode(params)}" if params else ""
     auth = base64.b64encode(f"{cfg['email']}:{cfg['api_token']}".encode()).decode()
-    req = urllib.request.Request(f"{cfg['base_url']}/rest/api/3/search/jql?{query}",
+    req = urllib.request.Request(f"{cfg['base_url']}/{path}{query}",
                                  headers={"Authorization": f"Basic {auth}",
                                           "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as r:
-        return json.loads(r.read().decode("utf-8")).get("issues", [])
+        return json.loads(r.read().decode("utf-8"))
+
+
+def search(cfg):
+    return _get(cfg, "rest/api/3/search/jql", {"jql": cfg.get("jql") or DEFAULT_JQL,
+                                               "fields": FIELDS, "maxResults": 100}
+                ).get("issues", [])
+
+
+def get_issue(cfg, key):
+    try:
+        return _get(cfg, f"rest/api/3/issue/{urllib.parse.quote(key)}", {"fields": FIELDS})
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
+
+
+def autor_del_cambio(cfg, key, campo):
+    ruta = f"rest/api/3/issue/{urllib.parse.quote(key)}/changelog"
+    total = _get(cfg, ruta, {"maxResults": 1}).get("total", 0)
+    historia = _get(cfg, ruta, {"startAt": max(0, total - 20), "maxResults": 20}).get("values", [])
+    for cambio in reversed(historia):
+        if any(item.get("field") == campo for item in cambio.get("items", [])):
+            return cambio.get("author") or {}
+    return {}
 
 
 def sync(conn, issues, dry_run=False):
@@ -71,14 +98,91 @@ def sync(conn, issues, dry_run=False):
     return nuevas
 
 
+def foto(fields):
+    return {"status": (fields.get("status") or {}).get("name", ""),
+            "asignada": (fields.get("assignee") or {}).get("displayName", "")}
+
+
+def _quien(autor, yo):
+    return "tu" if yo and autor.get("accountId") == yo else (autor.get("displayName") or "alguien")
+
+
+def diferencias(antes, ahora, autor_de, yo):
+    textos, avisos = [], []
+    if ahora["status"] != antes.get("status"):
+        quien = _quien(autor_de("status"), yo)
+        textos.append(f"jira: {antes.get('status')} -> {ahora['status']} ({quien})")
+        if quien != "tu":
+            avisos.append(f"{quien} la movio en Jira a {ahora['status']}")
+    if ahora["asignada"] != antes.get("asignada"):
+        quien = _quien(autor_de("assignee"), yo)
+        textos.append(f"jira: asignada a {ahora['asignada'] or 'nadie'} ({quien})")
+        if quien != "tu":
+            avisos.append(f"{quien} la asigno en Jira a {ahora['asignada'] or 'nadie'}")
+    return textos, " · ".join(avisos)
+
+
+def _registrar(conn, tarea, checks, textos, aviso):
+    ref, needs = tarea["ref"], tarea["needs_user"]
+    if aviso and aviso not in needs:
+        needs = f"{needs} · {aviso}" if needs else aviso
+    sets, valores = "checks=?, needs_user=?", [json.dumps(checks, ensure_ascii=False), needs]
+    if textos or aviso:
+        sets, valores = sets + ", updated_at=?", valores + [so.now_iso()]
+    conn.execute(f"UPDATE tasks SET {sets} WHERE ref=?", (*valores, ref))
+    for texto in textos:
+        tt.event(conn, ref, "jira", texto, "")
+    if aviso:
+        tt.event(conn, ref, "te_necesita", aviso, "")
+
+
+def seguir_cambios(conn, issues, leer_issue, autor_de, yo, dry_run=False):
+    tt.ensure_schema(conn)
+    asignadas = {i["key"].upper(): i for i in issues}
+    cambios = []
+    tareas = conn.execute("SELECT ref, needs_user, checks FROM tasks "
+                          "WHERE status<>'cerrado'").fetchall()
+    for tarea in tareas:
+        ref = tarea["ref"]
+        if not JIRA_REF.fullmatch(ref) or ref.startswith(f"{tt.LOCAL_PREFIX}-"):
+            continue
+        issue = asignadas.get(ref) or leer_issue(ref)
+        if issue is None:
+            continue
+        checks = json.loads(tarea["checks"] or "{}")
+        antes, ahora = checks.get("jira"), foto(issue.get("fields") or {})
+        if ahora == antes:
+            continue
+        textos, aviso = (diferencias(antes, ahora, lambda campo: autor_de(ref, campo), yo)
+                         if antes else ([], ""))
+        if textos or aviso:
+            cambios.append({"ref": ref, "cambios": textos, "aviso": aviso})
+        if not dry_run:
+            checks["jira"] = ahora
+            _registrar(conn, tarea, checks, textos, aviso)
+    conn.commit()
+    return cambios
+
+
+def run_once(cfg, dry_run=False):
+    issues = search(cfg)
+    yo = _get(cfg, "rest/api/3/myself").get("accountId", "")
+    with closing(so.db()) as conn:
+        nuevas = sync(conn, issues, dry_run)
+        cambios = seguir_cambios(conn, issues, lambda key: get_issue(cfg, key),
+                                 lambda key, campo: autor_del_cambio(cfg, key, campo), yo, dry_run)
+    return {"nuevas": nuevas, "cambios": cambios}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(
-        description="Lleva las tarjetas de Jira asignadas al tablero de tareas (estado entrada). "
-                    "Exit 0 = hay nuevas (JSON en stdout), 3 = nada nuevo, 2 = error.")
+        description="Lleva las tarjetas de Jira asignadas al tablero de tareas (estado entrada) y "
+                    "registra los cambios de las que ya estan (estado y asignacion, y quien los hizo). "
+                    "Exit 0 = hay novedades (JSON en stdout), 3 = nada nuevo, 2 = error.")
     modo = ap.add_mutually_exclusive_group()
     modo.add_argument("--once", action="store_true", help="un chequeo y sale (default)")
-    modo.add_argument("--wait", action="store_true", help="sondea hasta que llegue algo nuevo")
-    ap.add_argument("--dry-run", action="store_true", help="muestra las nuevas sin escribir")
+    modo.add_argument("--wait", action="store_true", help="sondea hasta que haya novedades")
+    ap.add_argument("--dry-run", action="store_true", help="muestra las novedades sin escribir")
     ap.add_argument("--max-seconds", type=int, default=0, help="tope de espera con --wait")
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
@@ -87,7 +191,7 @@ def main(argv=None):
     inicio, errores = time.monotonic(), 0
     while True:
         try:
-            issues = search(cfg)
+            novedades = run_once(cfg, args.dry_run)
             errores = 0
         except (OSError, ValueError) as exc:
             errores += 1
@@ -95,13 +199,12 @@ def main(argv=None):
             if not args.wait or auth or errores >= MAX_ERRORS:
                 print(f"Error consultando Jira: {exc}", file=sys.stderr)
                 return 2
-            issues = None
-        if issues is not None:
-            with closing(so.db()) as conn:
-                nuevas = sync(conn, issues, args.dry_run)
-            if nuevas or not args.wait:
-                print(json.dumps(nuevas, ensure_ascii=False, indent=2))
-                return 0 if nuevas else 3
+            novedades = None
+        if novedades is not None:
+            hay = bool(novedades["nuevas"] or novedades["cambios"])
+            if hay or not args.wait:
+                print(json.dumps(novedades, ensure_ascii=False, indent=2))
+                return 0 if hay else 3
         if args.max_seconds and time.monotonic() - inicio >= args.max_seconds:
             return 3
         time.sleep(poll)

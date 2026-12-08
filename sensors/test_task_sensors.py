@@ -54,6 +54,69 @@ class JiraWatchTestCase(SensorTestCase):
                          ("https://x.example", "a@b.c", "t"))
 
 
+def tarjeta(key, status, asignada="Yo"):
+    return {"key": key, "fields": {"summary": "x", "status": {"name": status},
+                                   "assignee": {"displayName": asignada} if asignada else None}}
+
+
+class JiraCambiosTestCase(SensorTestCase):
+    def setUp(self):
+        super().setUp()
+        self.conn.execute("INSERT INTO tasks(ref, status, needs_user) VALUES "
+                          "('RC-1', 'uat', ''), ('NX-001', 'desarrollo', ''), "
+                          "('RC-2', 'cerrado', '')")
+        self.leidas, self.autor = [], {"accountId": "me"}
+
+    def seguir(self, asignadas, sueltas=None):
+        def leer(key):
+            self.leidas.append(key)
+            return (sueltas or {}).get(key)
+        return jw.seguir_cambios(self.conn, asignadas, leer, lambda key, campo: self.autor, "me")
+
+    def needs(self):
+        return self.conn.execute("SELECT needs_user FROM tasks WHERE ref='RC-1'").fetchone()[0]
+
+    def eventos(self):
+        return [tuple(r) for r in self.conn.execute(
+            "SELECT kind, text FROM task_events WHERE ref='RC-1' ORDER BY id")]
+
+    def test_la_primera_foto_es_silenciosa_y_no_lee_tareas_sin_jira(self):
+        self.assertEqual(self.seguir([tarjeta("RC-1", "In Review")]), [])
+        checks = self.conn.execute("SELECT checks FROM tasks WHERE ref='RC-1'").fetchone()[0]
+        self.assertEqual(json.loads(checks)["jira"], {"status": "In Review", "asignada": "Yo"})
+        self.assertEqual(self.eventos(), [])
+        self.assertEqual(self.leidas, [])
+
+    def test_lo_que_mueves_tu_queda_solo_en_la_traza(self):
+        self.seguir([tarjeta("RC-1", "In Review")])
+        cambios = self.seguir([], {"RC-1": tarjeta("RC-1", "Awaiting UAT")})
+        self.assertEqual(cambios, [{"ref": "RC-1", "aviso": "",
+                                    "cambios": ["jira: In Review -> Awaiting UAT (tu)"]}])
+        self.assertEqual(self.needs(), "")
+        self.assertEqual(self.leidas, ["RC-1"])
+
+    def test_lo_que_mueve_otra_persona_te_necesita(self):
+        self.seguir([tarjeta("RC-1", "Awaiting UAT")])
+        self.autor = {"accountId": "tester", "displayName": "Tester"}
+        self.seguir([tarjeta("RC-1", "In Progress")])
+        self.assertEqual(self.needs(), "Tester la movio en Jira a In Progress")
+        self.seguir([tarjeta("RC-1", "In Progress", "Otra")])
+        self.assertEqual(self.needs(), "Tester la movio en Jira a In Progress · "
+                                       "Tester la asigno en Jira a Otra")
+        self.assertEqual(self.eventos(), [
+            ("jira", "jira: Awaiting UAT -> In Progress (Tester)"),
+            ("te_necesita", "Tester la movio en Jira a In Progress"),
+            ("jira", "jira: asignada a Otra (Tester)"),
+            ("te_necesita", "Tester la asigno en Jira a Otra")])
+
+    def test_una_foto_vieja_con_otros_campos_se_actualiza_sin_avisar(self):
+        foto_vieja = {"status": "In Review", "asignada": "Yo", "mia": True, "resuelta": False}
+        self.conn.execute("UPDATE tasks SET checks=? WHERE ref='RC-1'",
+                          (json.dumps({"jira": foto_vieja}),))
+        self.assertEqual(self.seguir([tarjeta("RC-1", "In Review")]), [])
+        self.assertEqual(self.eventos(), [])
+
+
 class TaskWatchTestCase(SensorTestCase):
     def evento(self, ref, kind, text):
         tt.event(self.conn, ref, kind, text, "")
@@ -67,10 +130,12 @@ class TaskWatchTestCase(SensorTestCase):
         self.evento("RC-1", "te_necesita", "credencial del ambiente dev")
         self.evento("RC-1", "estado", "desarrollo -> qa")
         self.evento("RC-1", "estado", "beta: qa -> uat")
+        self.evento("RC-1", "jira", "jira: In Progress -> In Review")
         avisos, nueva = tw.novedades(self.conn, marca)
         self.assertEqual([(a["kind"], a["text"]) for a in avisos],
                          [("te_necesita", "credencial del ambiente dev"),
-                          ("estado", "desarrollo -> qa"), ("estado", "beta: qa -> uat")])
+                          ("estado", "desarrollo -> qa"), ("estado", "beta: qa -> uat"),
+                          ("jira", "jira: In Progress -> In Review")])
         self.assertEqual(avisos[0]["title"], "informe")
         self.assertEqual(tw.novedades(self.conn, nueva)[0], [])
 

@@ -28,6 +28,9 @@ bitácora (`auto_runs`, visible con `list_auto_runs` y en el dashboard).
   Pensado para repos donde sos consumidor (otro equipo desarrolla). `--git-sync` fuerza ahora.
 - **Respaldo de `hub.db`** → una copia por día en `~/.claude-projects-hub/backups/hub-AAAAMMDD.db`
   (API `backup` de sqlite, segura con la base en uso). Guarda las últimas `backup_keep_days`.
+- **Jira** → si existe `~/.claude-projects-hub/jira_watch.json`, corre la misma sincronización
+  que `sensors/jira_watch.py --once` (tarjetas nuevas y cambios): en cada `--once` y cada hora
+  en modo daemon. Un error de Jira se registra en el log y no detiene el listener.
 
 ## Seguridad
 
