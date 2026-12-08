@@ -9,7 +9,8 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
   `task_sessions`:
   - **Te necesitan:** tareas con `needs_user` y sesiones esperando permiso o respuesta.
   - **Tareas:** conteo por etapa (`entrada → desarrollo → pendiente_negocio → qa → uat →
-    documentar → listo_prod → cerrado`) y, por tarea, sus marcas (nota de calidad y en qué
+    documentar → listo_prod → cerrado`). Cada chip de etapa filtra la tabla: un clic deja
+    solo esa etapa y otro lo quita. Las cerradas solo se ven con el chip **Cerrado**. Por tarea, sus marcas (nota de calidad y en qué
     etapa se revisó, avisos por Slack o correo, etapas con horas anotadas), la etapa y las
     marcas de cada parte si la tarea cruza proyectos, y cada sesión con
     proyecto, rama, estado y última actividad. Si una sesión no da señales hace más de 12 h,
@@ -24,7 +25,7 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
   el `RC-xxxx` que aparezca en el texto, con el flujo entre proyectos
   (`A → B → A → C`) y la cronología completa.
 - 🔎 **Filtro** transversal — buscador de texto + proyecto + "solo abiertos", aplica a la
-  pestaña activa y se recuerda en `localStorage`.
+  pestaña activa y se recuerda en `localStorage` (junto con la etapa elegida en Tareas).
 
 Organizado en **5 pestañas** (`#tareas`, `#todo`, `#req`, `#mapa`, `#act`; la pestaña queda en el hash,
 así que el link es compartible) con paleta naranjo `#F5821F` y navy
@@ -44,6 +45,9 @@ python dashboard\dashboard.py            # sirve en http://localhost:8788
 python dashboard\dashboard.py --port 9000
 python dashboard\dashboard.py --once     # imprime el HTML una vez y sale
 ```
+
+Arranca solo al iniciar sesión en Windows: acceso directo `Nexus Dashboard.lnk` en la
+carpeta Inicio (`shell:startup`), con `pythonw` y el `dashboard.py` del checkout principal.
 
 El panel se regenera leyendo la BD en cada request, así siempre está fresco. El
 front hace polling a `/version` (el `mtime` de la BD) y recarga solo cuando algo

@@ -53,7 +53,8 @@ def collect(con, now=None):
         sessions = [dict(r) for r in con.execute(
             "SELECT * FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
     except sqlite3.OperationalError:
-        return {"tareas": [], "sin_tarea": [], "te_necesitan": [], "por_estado": {}}
+        return {"tareas": [], "cerradas": [], "sin_tarea": [], "te_necesitan": [],
+                "por_estado": {}}
     try:
         partes = [dict(r) for r in con.execute("SELECT * FROM task_parts ORDER BY project")]
     except sqlite3.OperationalError:
@@ -66,16 +67,17 @@ def collect(con, now=None):
         s["vista"] = _estado_sesion(s, now)
         por_ref.setdefault(s["ref"], []).append(s)
     por_estado = {}
-    tareas, te_necesitan = [], []
+    tareas, cerradas, te_necesitan = [], [], []
     for t in tasks:
         por_estado[t["status"]] = por_estado.get(t["status"], 0) + 1
-        if t["status"] == "cerrado":
-            continue
         t["sesiones"] = por_ref.get(t["ref"], [])
         t["partes"] = partes_por_ref.get(t["ref"], [])
         t["proyectos"] = sorted({t["project"]} | {x["project"] for x in t["sesiones"] + t["partes"]}
                                 - {""})
         t["actividad"] = max([t["updated_at"] or ""] + [s["last_seen"] or "" for s in t["sesiones"]])
+        if t["status"] == "cerrado":
+            cerradas.append(t)
+            continue
         tareas.append(t)
         esperando = [s for s in t["sesiones"] if s["state"] == "esperando_te"]
         if t["needs_user"] or esperando:
@@ -90,8 +92,9 @@ def collect(con, now=None):
                      for s in sin_tarea if s["state"] == "esperando_te"]
     tareas.sort(key=lambda t: t["actividad"], reverse=True)
     tareas.sort(key=lambda t: ORDEN.get(t["status"], 99))
-    return {"tareas": tareas, "sin_tarea": sin_tarea[:30], "te_necesitan": te_necesitan,
-            "por_estado": por_estado}
+    cerradas.sort(key=lambda t: t["actividad"], reverse=True)
+    return {"tareas": tareas, "cerradas": cerradas, "sin_tarea": sin_tarea[:30],
+            "te_necesitan": te_necesitan, "por_estado": por_estado}
 
 
 def _marcas_html(t):
@@ -135,6 +138,30 @@ def _sesion_html(s, now):
             f"<span class='ndate'>{esc(hace(s['last_seen'], now))}</span></div>")
 
 
+def _fila_tarea(t, now):
+    pide = " <span class='chip needs'>te necesita</span>" if t["needs_user"] else ""
+    sesiones = ("".join(_sesion_html(s, now) for s in t["sesiones"])
+                or "<span class='evdetail'>sin sesión abierta</span>")
+    return (f"<tr data-projects='{esc(','.join(t['proyectos']))}' "
+            f"data-status='{esc(t['status'])}'>"
+            f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
+            f"<div class='evdetail'>{esc(t['title'])}</div></td>"
+            f"<td>{_estados_html(t, pide)}</td>"
+            f"<td>{sesiones}</td>"
+            f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
+
+
+def _tabla_tareas(data, now):
+    filas = "".join(_fila_tarea(t, now) for t in data["tareas"] + data["cerradas"])
+    tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"
+             f"<th>Actividad</th></tr></thead><tbody>{filas}</tbody></table>") if filas else ""
+    if not data["tareas"]:
+        tabla += ("<p class='empty'>Sin tareas abiertas. Se crean solas cuando una sesión trabaja "
+                  "en una rama o pedido con <code>RC-xxxx</code>, o con <code>task_upsert</code>."
+                  "</p>")
+    return tabla
+
+
 def render(data, now=None):
     now = now or datetime.now()
     if data["te_necesitan"]:
@@ -150,28 +177,10 @@ def render(data, now=None):
     else:
         necesitan = "<p class='empty'>Nada esperando por ti.</p>"
 
-    chips = "".join(f"<span class='chip t-{k}'>{esc(v)} {data['por_estado'].get(k, 0)}</span>"
+    chips = "".join(f"<button type='button' class='chip t-{k}' data-estado='{k}' "
+                    f"aria-pressed='false'>{esc(v)} {data['por_estado'].get(k, 0)}</button>"
                     for k, v in ESTADOS)
-    if data["tareas"]:
-        filas = []
-        for t in data["tareas"]:
-            pide = " <span class='chip needs'>te necesita</span>" if t["needs_user"] else ""
-            sesiones = ("".join(_sesion_html(s, now) for s in t["sesiones"])
-                        or "<span class='evdetail'>sin sesión abierta</span>")
-            filas.append(
-                f"<tr data-projects='{esc(','.join(t['proyectos']))}' "
-                f"data-status='{esc(t['status'])}'>"
-                f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
-                f"<div class='evdetail'>{esc(t['title'])}</div></td>"
-                f"<td>{_estados_html(t, pide)}</td>"
-                f"<td>{sesiones}</td>"
-                f"<td class='ndate'>{esc(hace(t['actividad'], now))}</td></tr>")
-        tabla = ("<table class='tbl'><thead><tr><th>Tarea</th><th>Estado</th><th>Sesiones</th>"
-                 "<th>Actividad</th></tr></thead><tbody>" + "".join(filas) + "</tbody></table>")
-    else:
-        tabla = ("<p class='empty'>Sin tareas abiertas. Se crean solas cuando una sesión trabaja "
-                 "en una rama o pedido con <code>RC-xxxx</code>, o con <code>task_upsert</code>."
-                 "</p>")
+    tabla = _tabla_tareas(data, now)
 
     if data["sin_tarea"]:
         filas = "".join(

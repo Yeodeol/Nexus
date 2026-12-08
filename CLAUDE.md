@@ -240,11 +240,25 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   marcas, partes por proyecto, `needs_user`, notas),
   `task_list` ("¿cuántas en desarrollo?", "¿qué espera por mí?") y `task_trace`. Se ve en la
   pestaña Tareas del panel, que es la pestaña por defecto.
+- **Filtro por etapa en la pestaña Tareas (NX-003, 2026-12-08):** cada chip de etapa es un
+  botón que deja solo las tareas de esa etapa; otro clic lo quita. Convive con texto y
+  proyecto y se guarda en `localStorage` con ellos, porque el auto-reload recarga la página
+  cada vez que cambia `hub.db`. Las cerradas se renderizan siempre (`collect` las entrega en
+  `cerradas`, aparte de `tareas`, para no tocar la métrica de abiertas) y quedan ocultas
+  salvo con el chip Cerrado. No cuentan en el "X de Y" sin ese filtro. El filtro no toca
+  "Te necesitan" ni "Sesiones sin tarea". Se descartó ponerlo en el hash: el hash ya lleva
+  la pestaña y el filtro de texto tampoco va ahí.
 - **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
   pestañas (Tareas / Pendientes / Requerimientos / Mapa / Actividad, en el hash de la URL) con un
   filtro transversal (texto + proyecto + solo abiertos) que aplica a la pestaña activa.
   Paleta naranjo `#F5821F` y navy `#1D2233`, la misma de los documentos internos: el panel
   se mira al lado de ellos.
+  **Arranque (2026-12-08):** un solo proceso, desde el checkout principal (decisión del
+  usuario: ruta estable que no depende de un worktree). Lo lanza el acceso directo
+  `Nexus Dashboard.lnk` de la carpeta Inicio de Windows (`pythonw` de Python 3.11, sin
+  consola). Se descartó una tarea programada como la del listener: registrarla da "Acceso
+  denegado" sin administrador. Un cambio del panel se ve recién tras mergear a main y
+  reiniciar el proceso.
 - **Observaciones de sesión:** SessionEnd → `observer/session_observer.py` → fila `raw` en
   `observations` (con `transcript_path`). En idle, el listener resume hasta
   `observations_per_cycle` por ciclo con `claude -p` de **texto puro** (sin tools ni repo:

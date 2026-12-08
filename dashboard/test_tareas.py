@@ -50,6 +50,16 @@ class TareasTestCase(unittest.TestCase):
         self.assertEqual([t["ref"] for t in self.data["tareas"]], ["RC-1", "RC-4", "RC-3"])
         self.assertEqual(self.data["por_estado"]["cerrado"], 1)
 
+    def test_chips_de_estado_filtran_y_cerradas_van_aparte(self):
+        self.assertEqual([t["ref"] for t in self.data["cerradas"]], ["RC-2"])
+        self.assertEqual(self.data["cerradas"][0]["proyectos"], ["gamma"])
+        out = tareas.render(self.data, AHORA)
+        for k, _ in tareas.ESTADOS:
+            self.assertIn(f"<button type='button' class='chip t-{k}' data-estado='{k}' "
+                          f"aria-pressed='false'>", out)
+        self.assertIn("data-status='cerrado'><td><strong class='ref'>RC-2</strong>", out)
+        self.assertEqual(sum(1 for t in self.data["te_necesitan"] if t["ref"] == "RC-2"), 0)
+
     def test_sesiones_abiertas_proyectos_y_sin_senal(self):
         rc1, rc4 = self.data["tareas"][0], self.data["tareas"][1]
         self.assertEqual([s["session_id"] for s in rc1["sesiones"]], ["s1"])
