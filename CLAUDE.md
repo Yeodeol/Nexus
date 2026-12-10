@@ -291,7 +291,10 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   (`tareas.py`) y a su color en el CSS: chip y filtro salen solos (NX-007).
 - **Filtro por sprint (NX-008):** selector en la sección Tareas, a la derecha de los chips de
   etapa (pedido del usuario: junto a las tareas, no en la barra general). Opciones:
-  `actual (Sprint N)` por defecto, sprints anteriores y `todos`. `tareas.filtro_sprint` marca
+  `Sprint N (actual)` por defecto, sprints anteriores y `todos los sprints`. Va en la misma fila
+  y con el alto de los chips (11 px, padding 1 px = 21 px). No lleva texto de etiqueta, solo
+  `aria-label`: `.wrap` mide 1040 px a cualquier ancho de pantalla y la etiqueta lo hacía bajar
+  de fila. Solo en pantallas angostas pasa a la fila siguiente. `tareas.filtro_sprint` marca
   cada fila con `data-sprint` (`"<id> actual"`) y el JS solo compara. Va en `localStorage` con
   los demás; si el guardado ya no existe, vuelve a `actual`. Las cerradas siguen pidiendo el
   chip Cerrado.
