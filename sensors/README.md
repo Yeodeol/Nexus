@@ -24,10 +24,14 @@ credenciales se leen de `creds_file`, no se copian. JQL por defecto: asignadas a
 resolución y no terminadas.
 
 **Cambios en las tarjetas que ya están en el tablero.** Por cada tarea abierta con ref de Jira
-guarda una foto (estado y asignada) en `tasks.checks.jira`. La primera foto no avisa nada;
+guarda una foto (estado, asignada y sprint vigente) en `tasks.checks.jira`. La primera foto no avisa nada;
 después, cada cambio queda en la traza (`kind='jira'`) con quién lo hizo, leído de la historia
 de la tarjeta. Si lo hizo otra persona, además queda en `needs_user`. El estado de Jira no
 cambia la etapa del tablero ni se deduce de ella: el panel los muestra lado a lado.
+
+El sprint sale de `customfield_10021`. Si la tarjeta pasó por varios, vale el que no está
+cerrado o, si no, el último que empezó; las fechas quedan en hora local. Un cambio de sprint
+actualiza la foto sin dejar evento.
 
 ## task_watch.py
 

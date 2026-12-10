@@ -10,6 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "observer"))
@@ -19,7 +20,8 @@ import task_tracker as tt  # noqa: E402
 CONFIG = Path.home() / ".claude-projects-hub" / "jira_watch.json"
 DEFAULT_JQL = ("assignee = currentUser() AND resolution = Unresolved AND statusCategory != Done "
                "ORDER BY updated DESC")
-FIELDS = "summary,status,assignee"
+SPRINT_FIELD = "customfield_10021"
+FIELDS = f"summary,status,assignee,{SPRINT_FIELD}"
 JIRA_REF = re.compile(r"[A-Z][A-Z0-9]*-\d+")
 MAX_ERRORS = 10
 
@@ -98,9 +100,25 @@ def sync(conn, issues, dry_run=False):
     return nuevas
 
 
+def _hora_local(fecha):
+    if not fecha:
+        return ""
+    utc = datetime.fromisoformat(fecha.replace("Z", "+00:00"))
+    return utc.astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+def sprint_vigente(sprints):
+    if not sprints:
+        return None
+    s = max(sprints, key=lambda x: (x.get("state") != "closed", x.get("startDate") or ""))
+    return {"id": s["id"], "nombre": s.get("name", ""), "estado": s.get("state", ""),
+            "inicio": _hora_local(s.get("startDate")), "fin": _hora_local(s.get("endDate"))}
+
+
 def foto(fields):
     return {"status": (fields.get("status") or {}).get("name", ""),
-            "asignada": (fields.get("assignee") or {}).get("displayName", "")}
+            "asignada": (fields.get("assignee") or {}).get("displayName", ""),
+            "sprint": sprint_vigente(fields.get(SPRINT_FIELD))}
 
 
 def _quien(autor, yo):

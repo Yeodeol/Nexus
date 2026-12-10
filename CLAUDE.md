@@ -167,6 +167,20 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
     `mysql_arriba` devuelve False (= "apagado"); cada componente escribe el motivo en el log
     y en `auto_runs` (`limpiar_docker`, `leer_bases`, `borrar_replicas`, `purgar_binlogs`).
     Así un Docker o MySQL caído no corta la pasada horaria del listener.
+- **Sprint en el tablero (NX-008, 2026-12-10):** agrupar por el sprint del Jira del equipo
+  para que lo cerrado no se acumule en la vista normal y quede la traza.
+  - `jira_watch` guarda el sprint vigente en `tasks.checks.jira.sprint` (`customfield_10021`):
+    el que no está cerrado o, si no, el último que empezó, con fechas en hora local. Un cambio
+    de sprint actualiza la foto sin evento: al pasar de sprint se mueven muchas tarjetas, y el
+    vigía avisaría cada una.
+  - Sin columna ni tabla: el calendario son los sprints ya empezados que aparecen en las
+    fotos, y el actual es el último. Se descartó la API agile del board: basta una tarjeta
+    asignada por sprint.
+  - Tarea sin sprint de Jira (NX, slack-*, tarjeta cerrada antes de NX-008): cerrada, va al
+    último sprint que empezó antes de su `updated_at`; abierta, al actual. Lo cerrado antes del
+    primer sprint conocido solo sale con `todos`.
+  - Toda tarea abierta aparece en el actual, aunque Jira la deje en un sprint cerrado (RC-4176
+    y RC-4177, en UAT desde el Sprint 93). Si se cierra así, queda en el sprint de Jira.
 - **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
   en_uat`. Etapas: `entrada → desarrollo → pendiente_negocio → qa → uat → documentar →
   listo_prod → cerrado`. Las cuatro que existen en el Jira del equipo (desarrollo, pendiente
@@ -273,6 +287,11 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   "Te necesitan" ni "Sesiones sin tarea". Se descartó ponerlo en el hash: el hash ya lleva
   la pestaña y el filtro de texto tampoco va ahí. Una etapa nueva solo se agrega a `ESTADOS`
   (`tareas.py`) y a su color en el CSS: chip y filtro salen solos (NX-007).
+- **Filtro por sprint (NX-008):** selector al final de los filtros, solo en Tareas:
+  `actual (Sprint N)` por defecto, sprints anteriores y `todos`. `tareas.filtro_sprint` marca
+  cada fila con `data-sprint` (`"<id> actual"`) y el JS solo compara. Va en `localStorage` con
+  los demás; si el guardado ya no existe, vuelve a `actual`. Las cerradas siguen pidiendo el
+  chip Cerrado.
 - **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
   pestañas (Tareas / Pendientes / Requerimientos / Mapa / Actividad, en el hash de la URL) con un
   filtro transversal (texto + proyecto + solo abiertos) que aplica a la pestaña activa.
@@ -426,11 +445,9 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `auto_runs` (`item_type='observation'`, resultado con "OAuth session expired").
 - **Fichas existentes sin `git_commit`:** tras desplegar el fix se pueblan solas en el próximo
   refresh de cada proyecto.
-- **NX-007 sin desplegar:** tras el merge a main, copiar `nexus-hub\server.py` a
-  `~\mcp-servers
-exus-hub\`, reiniciar Claude y el panel (:8788). Recién ahí mover RC-4476
-  a `bloqueado_dependencia` con la nota "Jira en BLOQUEADO POR DEPENDENCIA esperando el OK de
-  legal".
+- **`task_list` sin filtro por sprint (NX-008):** `server.py` se despliega como archivo suelto
+  y tendría que duplicar `tareas.filtro_sprint`. Hoy la tarjeta de Jira ya trae su sprint en
+  `checks.jira.sprint`.
 
 <!-- Dependencias entre proyectos (Nexus): si este repo CONSUME de otros, esta sección la
      mantiene tools/sync_nexus_deps.py. -->

@@ -57,7 +57,7 @@ class TareasTestCase(unittest.TestCase):
         for k, _ in tareas.ESTADOS:
             self.assertIn(f"<button type='button' class='chip t-{k}' data-estado='{k}' "
                           f"aria-pressed='false'>", out)
-        self.assertIn("data-status='cerrado'><td><strong class='ref'>RC-2</strong>", out)
+        self.assertIn("data-status='cerrado' data-sprint='actual'><td><strong class='ref'>RC-2</strong>", out)
         self.assertEqual(sum(1 for t in self.data["te_necesitan"] if t["ref"] == "RC-2"), 0)
 
     def test_bloqueado_por_dependencia_va_entre_negocio_y_qa(self):
@@ -70,7 +70,8 @@ class TareasTestCase(unittest.TestCase):
         out = tareas.render(data, AHORA)
         self.assertIn("data-estado='bloqueado_dependencia' aria-pressed='false'>"
                       "Bloqueado por dependencia 1</button>", out)
-        self.assertIn("data-status='bloqueado_dependencia'><td><strong class='ref'>RC-5", out)
+        self.assertIn("data-status='bloqueado_dependencia' data-sprint='actual'><td>"
+                      "<strong class='ref'>RC-5", out)
 
     def test_sesiones_abiertas_proyectos_y_sin_senal(self):
         rc1, rc4 = self.data["tareas"][0], self.data["tareas"][1]
@@ -122,6 +123,40 @@ class TareasTestCase(unittest.TestCase):
         out = tareas.render(data, AHORA)
         self.assertIn("<strong>gamma</strong>", out)
         self.assertIn("<strong>omega</strong><span class='chip t-uat'>UAT</span>", out)
+
+    def test_sprint_de_cada_tarea_y_opciones_del_selector(self):
+        s93 = {"id": 405, "nombre": "Sprint 93", "estado": "closed",
+               "inicio": "2026-11-16T13:02:54", "fin": "2026-11-30T13:02:51"}
+        s94 = {"id": 406, "nombre": "Sprint 94", "estado": "active",
+               "inicio": "2026-11-30T13:48:28", "fin": "2026-12-14T00:00:00"}
+        s95 = {"id": 407, "nombre": "Sprint 95", "estado": "future",
+               "inicio": "2026-12-14T09:00:00", "fin": ""}
+        con = hub()
+        con.execute("ALTER TABLE tasks ADD COLUMN checks TEXT DEFAULT '{}'")
+        filas = [("RC-10", "uat", s93, iso(hours=1)), ("RC-11", "cerrado", s94, iso(days=3)),
+                 ("RC-12", "cerrado", s93, iso(days=1)), ("RC-13", "entrada", s95, iso(days=1)),
+                 ("NX-1", "cerrado", None, "2026-11-20T10:00:00"),
+                 ("NX-2", "cerrado", None, "2026-12-01T10:00:00"),
+                 ("NX-3", "cerrado", None, "2026-11-01T10:00:00"),
+                 ("NX-4", "desarrollo", None, "2026-11-01T10:00:00")]
+        con.executemany("INSERT INTO tasks(ref, status, updated_at, checks) VALUES (?,?,?,?)",
+                        [(r, st, at, json.dumps({"jira": {"sprint": sp}} if sp else {}))
+                         for r, st, sp, at in filas])
+        data = tareas.collect(con, AHORA)
+        sprint = {t["ref"]: t["sprint"] for t in data["tareas"] + data["cerradas"]}
+        self.assertEqual({r: sprint[r] for r, *_ in filas},
+                         {"RC-10": "405 actual", "RC-11": "406 actual", "RC-12": "405",
+                          "RC-13": "407 actual", "NX-1": "405", "NX-2": "406 actual", "NX-3": "",
+                          "NX-4": "actual"})
+        self.assertEqual(tareas.opciones_sprint(data),
+                         "<option value='actual'>actual (Sprint 94)</option>"
+                         "<option value='405'>Sprint 93</option><option value='todos'>todos</option>")
+
+    def test_sin_sprints_todo_queda_en_el_actual(self):
+        self.assertEqual({t["sprint"] for t in self.data["tareas"] + self.data["cerradas"]},
+                         {"actual"})
+        self.assertEqual(tareas.opciones_sprint(self.data),
+                         "<option value='actual'>actual</option><option value='todos'>todos</option>")
 
 
 if __name__ == "__main__":

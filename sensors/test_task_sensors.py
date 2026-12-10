@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -83,7 +84,8 @@ class JiraCambiosTestCase(SensorTestCase):
     def test_la_primera_foto_es_silenciosa_y_no_lee_tareas_sin_jira(self):
         self.assertEqual(self.seguir([tarjeta("RC-1", "In Review")]), [])
         checks = self.conn.execute("SELECT checks FROM tasks WHERE ref='RC-1'").fetchone()[0]
-        self.assertEqual(json.loads(checks)["jira"], {"status": "In Review", "asignada": "Yo"})
+        self.assertEqual(json.loads(checks)["jira"],
+                         {"status": "In Review", "asignada": "Yo", "sprint": None})
         self.assertEqual(self.eventos(), [])
         self.assertEqual(self.leidas, [])
 
@@ -115,6 +117,29 @@ class JiraCambiosTestCase(SensorTestCase):
                           (json.dumps({"jira": foto_vieja}),))
         self.assertEqual(self.seguir([tarjeta("RC-1", "In Review")]), [])
         self.assertEqual(self.eventos(), [])
+
+
+    def test_guarda_el_sprint_vigente_y_sigue_el_paso_al_siguiente(self):
+        s93 = {"id": 405, "name": "Sprint 93", "state": "closed",
+               "startDate": "2026-11-16T16:02:54.107Z", "endDate": "2026-11-30T16:02:51.000Z"}
+        s94 = {"id": 406, "name": "Sprint 94", "state": "active",
+               "startDate": "2026-11-30T16:48:28.669Z", "endDate": "2026-12-14T03:00:00.000Z"}
+        s95 = {"id": 407, "name": "Sprint 95", "state": "future"}
+        card = tarjeta("RC-1", "In Review")
+        card["fields"][jw.SPRINT_FIELD] = [s94, s93]
+        self.seguir([card])
+        inicio = datetime(2026, 11, 30, 16, 48, 28, tzinfo=timezone.utc).astimezone()
+        self.assertEqual(self.sprint(), {"id": 406, "nombre": "Sprint 94", "estado": "active",
+                                         "inicio": inicio.replace(tzinfo=None).isoformat(),
+                                         "fin": self.sprint()["fin"]})
+        card["fields"][jw.SPRINT_FIELD] = [s93, {**s94, "state": "closed"}, s95]
+        self.assertEqual(self.seguir([card]), [])
+        self.assertEqual((self.sprint()["id"], self.sprint()["inicio"]), (407, ""))
+        self.assertEqual(self.eventos(), [])
+
+    def sprint(self):
+        checks = self.conn.execute("SELECT checks FROM tasks WHERE ref='RC-1'").fetchone()[0]
+        return json.loads(checks)["jira"]["sprint"]
 
 
 class TaskWatchTestCase(SensorTestCase):
