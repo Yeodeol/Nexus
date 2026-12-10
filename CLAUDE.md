@@ -181,6 +181,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   - Migración en `db()`: los estados viejos se renombran (`listo_dev` → `qa`, `en_uat` →
     `uat`) y `task_upsert` acepta los nombres viejos. Se descartó una columna por marca: el
     JSON evita una migración por cada marca nueva.
+  - **`bloqueado_dependencia` (NX-007, 2026-12-10):** etapa nueva entre `pendiente_negocio` y
+    `qa` para lo que espera algo externo (otra área, proveedor, legal); la gatilló RC-4476.
+    Mueve Jira (`BLOQUEADO POR DEPENDENCIA`, la transición se busca por `to.name`), el vigía la
+    avisa y va en rojo como `pendiente_negocio`. Por el orden, una parte bloqueada frena el
+    paso de la tarea a `uat`, `listo_prod` y `cerrado`. Se descartó usar `needs_user`: ese es
+    para lo que falta del usuario, no de un tercero.
 - **Tareas que cruzan proyectos: partes (2026-12-07).** Un requerimiento que necesita trabajo
   en otro repo tenía una sola etapa: no se veía en qué iba cada repo ni que uno esperaba al
   otro. Ahora cada repo extra es una **parte** (`task_parts`, una fila por ref + proyecto) con
@@ -265,7 +271,8 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `cerradas`, aparte de `tareas`, para no tocar la métrica de abiertas) y quedan ocultas
   salvo con el chip Cerrado. No cuentan en el "X de Y" sin ese filtro. El filtro no toca
   "Te necesitan" ni "Sesiones sin tarea". Se descartó ponerlo en el hash: el hash ya lleva
-  la pestaña y el filtro de texto tampoco va ahí.
+  la pestaña y el filtro de texto tampoco va ahí. Una etapa nueva solo se agrega a `ESTADOS`
+  (`tareas.py`) y a su color en el CSS: chip y filtro salen solos (NX-007).
 - **Panel de trazabilidad:** `python dashboard\dashboard.py` (http://localhost:8788) — 5
   pestañas (Tareas / Pendientes / Requerimientos / Mapa / Actividad, en el hash de la URL) con un
   filtro transversal (texto + proyecto + solo abiertos) que aplica a la pestaña activa.
@@ -419,6 +426,11 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `auto_runs` (`item_type='observation'`, resultado con "OAuth session expired").
 - **Fichas existentes sin `git_commit`:** tras desplegar el fix se pueblan solas en el próximo
   refresh de cada proyecto.
+- **NX-007 sin desplegar:** tras el merge a main, copiar `nexus-hub\server.py` a
+  `~\mcp-servers
+exus-hub\`, reiniciar Claude y el panel (:8788). Recién ahí mover RC-4476
+  a `bloqueado_dependencia` con la nota "Jira en BLOQUEADO POR DEPENDENCIA esperando el OK de
+  legal".
 
 <!-- Dependencias entre proyectos (Nexus): si este repo CONSUME de otros, esta sección la
      mantiene tools/sync_nexus_deps.py. -->

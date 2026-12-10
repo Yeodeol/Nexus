@@ -24,8 +24,8 @@ mcp = FastMCP("nexus-hub")
 VALID_KINDS = ("provides", "consumes")
 VALID_BRANCH_TYPES = ("feature", "fix", "hotfix", "spike")
 VALID_BRANCH_STATES = ("planned", "created", "committed", "pushed", "pr-open", "merged")
-VALID_TASK_STATUS = ("entrada", "desarrollo", "pendiente_negocio", "qa", "uat", "documentar",
-                     "listo_prod", "cerrado")
+VALID_TASK_STATUS = ("entrada", "desarrollo", "pendiente_negocio", "bloqueado_dependencia", "qa",
+                     "uat", "documentar", "listo_prod", "cerrado")
 RENAMED_STATUS = {"en_desarrollo": "desarrollo", "listo_dev": "qa", "en_uat": "uat"}
 GATED_STATUS = ("uat", "listo_prod")
 PART_GATED_STATUS = ("uat", "listo_prod", "cerrado")
@@ -1340,8 +1340,9 @@ def task_upsert(ref: str, status: str = "", title: str = "", project: str = "",
     RC-1234). Para trabajo sin ticket, ref='nuevo' crea la tarea con el siguiente NX-xxx
     y lo devuelve: la sesion que la trabaje se enlaza sola si su rama o su primer pedido
     nombran ese NX. Solo cambia los campos que se pasan.
-    status (etapa): entrada | desarrollo | pendiente_negocio | qa | uat | documentar |
-    listo_prod | cerrado. Pasar a uat o a listo_prod exige la revision de calidad con nota
+    status (etapa): entrada | desarrollo | pendiente_negocio | bloqueado_dependencia | qa |
+    uat | documentar | listo_prod | cerrado. bloqueado_dependencia = espera externa (otra
+    area, proveedor). Pasar a uat o a listo_prod exige la revision de calidad con nota
     7 o mas, o 'no aplica' si la tarea no tiene codigo.
     Marcas de la tarea: aviso_slack / aviso_correo = 'pendiente' (hay que avisar a alguien),
     'enviado' o '' (no necesita aviso). horas = etapa cuyas horas ya se anotaron en Jira.

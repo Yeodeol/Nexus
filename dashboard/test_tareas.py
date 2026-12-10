@@ -60,6 +60,18 @@ class TareasTestCase(unittest.TestCase):
         self.assertIn("data-status='cerrado'><td><strong class='ref'>RC-2</strong>", out)
         self.assertEqual(sum(1 for t in self.data["te_necesitan"] if t["ref"] == "RC-2"), 0)
 
+    def test_bloqueado_por_dependencia_va_entre_negocio_y_qa(self):
+        con = hub()
+        con.executemany("INSERT INTO tasks(ref, project, status, updated_at) VALUES (?,?,?,?)",
+                        [("RC-5", "alpha", "bloqueado_dependencia", iso(minutes=1)),
+                         ("RC-6", "alpha", "pendiente_negocio", iso(minutes=1))])
+        data = tareas.collect(con, AHORA)
+        self.assertEqual([t["ref"] for t in data["tareas"]], ["RC-1", "RC-4", "RC-6", "RC-5", "RC-3"])
+        out = tareas.render(data, AHORA)
+        self.assertIn("data-estado='bloqueado_dependencia' aria-pressed='false'>"
+                      "Bloqueado por dependencia 1</button>", out)
+        self.assertIn("data-status='bloqueado_dependencia'><td><strong class='ref'>RC-5", out)
+
     def test_sesiones_abiertas_proyectos_y_sin_senal(self):
         rc1, rc4 = self.data["tareas"][0], self.data["tareas"][1]
         self.assertEqual([s["session_id"] for s in rc1["sesiones"]], ["s1"])
