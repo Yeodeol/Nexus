@@ -16,8 +16,8 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
     marcas de cada parte si la tarea cruza proyectos, y cada sesión con
     proyecto, rama, estado y última actividad. Si una sesión no da señales hace más de 12 h,
     figura como "sin señal".
-  - **Sprint:** selector al final de los filtros con `actual (Sprint N)` (por defecto), los
-    sprints anteriores y `todos`. Las tarjetas de Jira van en su sprint (lo guarda
+  - **Sprint:** selector a la derecha de los chips de etapa con `actual (Sprint N)` (por
+    defecto), los sprints anteriores y `todos`. Las tarjetas de Jira van en su sprint (lo guarda
     `jira_watch`); las demás cerradas, en el sprint en que se cerraron. Toda tarea abierta
     aparece en el actual, aunque Jira la haya dejado en un sprint anterior.
   - **Sesiones sin tarea.**

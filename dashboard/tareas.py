@@ -135,7 +135,8 @@ def opciones_sprint(data):
     actual = f"actual ({esc(cal[-1]['nombre'])})" if cal else "actual"
     anteriores = "".join(f"<option value='{esc(s['id'])}'>{esc(s['nombre'])}</option>"
                          for s in reversed(cal[:-1]))
-    return f"<option value='actual'>{actual}</option>{anteriores}<option value='todos'>todos</option>"
+    return (f"<option value='actual'>{actual}</option>{anteriores}"
+            "<option value='todos'>todos</option>")
 
 
 def _marcas_html(t):
@@ -221,6 +222,8 @@ def render(data, now=None):
     chips = "".join(f"<button type='button' class='chip t-{k}' data-estado='{k}' "
                     f"aria-pressed='false'>{esc(v)} {data['por_estado'].get(k, 0)}</button>"
                     for k, v in ESTADOS)
+    chips += (f"<label class='sprint'>Sprint <select id='fsprint'>{opciones_sprint(data)}"
+              "</select></label>")
     tabla = _tabla_tareas(data, now)
 
     if data["sin_tarea"]:
