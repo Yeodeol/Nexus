@@ -16,6 +16,10 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
     marcas de cada parte si la tarea cruza proyectos, y cada sesión con
     proyecto, rama, estado y última actividad. Si una sesión no da señales hace más de 12 h,
     figura como "sin señal".
+  - **Sprint:** selector al final de los filtros con `actual (Sprint N)` (por defecto), los
+    sprints anteriores y `todos`. Las tarjetas de Jira van en su sprint (lo guarda
+    `jira_watch`); las demás cerradas, en el sprint en que se cerraron. Toda tarea abierta
+    aparece en el actual, aunque Jira la haya dejado en un sprint anterior.
   - **Sesiones sin tarea.**
 
   Los datos los escribe el hook `observer/task_tracker.py`, y las tools `task_upsert`,
@@ -26,7 +30,8 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
   el `RC-xxxx` que aparezca en el texto, con el flujo entre proyectos
   (`A → B → A → C`) y la cronología completa.
 - 🔎 **Filtro** transversal — buscador de texto + proyecto + "solo abiertos", aplica a la
-  pestaña activa y se recuerda en `localStorage` (junto con la etapa elegida en Tareas).
+  pestaña activa y se recuerda en `localStorage` (junto con la etapa y el sprint elegidos en
+  Tareas).
 
 Organizado en **5 pestañas** (`#tareas`, `#todo`, `#req`, `#mapa`, `#act`; la pestaña queda en el hash,
 así que el link es compartible) con paleta naranjo `#F5821F` y navy

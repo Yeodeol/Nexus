@@ -47,6 +47,36 @@ def _estado_sesion(s, now):
     return "sin_senal" if viejo and s["state"] in ("trabajando", "abierta") else s["state"]
 
 
+def _sprint_jira(t):
+    return (json.loads(t.get("checks") or "{}").get("jira") or {}).get("sprint")
+
+
+def calendario(tasks, now):
+    hoy = now.isoformat()
+    vistos = {s["id"]: s for s in map(_sprint_jira, tasks) if s and "" < s["inicio"] <= hoy}
+    return sorted(vistos.values(), key=lambda s: s["inicio"])
+
+
+def _id(sprint):
+    return (sprint or {}).get("id")
+
+
+def _sprint_de(t, cal):
+    sprint = _sprint_jira(t)
+    if sprint or t["status"] != "cerrado":
+        return sprint
+    previos = [s for s in cal if s["inicio"] <= (t["updated_at"] or "")]
+    return previos[-1] if previos else None
+
+
+def filtro_sprint(t, cal):
+    sprint = _sprint_de(t, cal)
+    marcas = {str(sprint["id"])} if sprint else set()
+    if t["status"] != "cerrado" or _id(sprint) == _id(cal[-1] if cal else None):
+        marcas.add("actual")
+    return " ".join(sorted(marcas))
+
+
 def collect(con, now=None):
     now = now or datetime.now()
     try:
@@ -55,7 +85,7 @@ def collect(con, now=None):
             "SELECT * FROM task_sessions WHERE state<>'cerrada' ORDER BY last_seen DESC")]
     except sqlite3.OperationalError:
         return {"tareas": [], "cerradas": [], "sin_tarea": [], "te_necesitan": [],
-                "por_estado": {}}
+                "por_estado": {}, "sprints": []}
     try:
         partes = [dict(r) for r in con.execute("SELECT * FROM task_parts ORDER BY project")]
     except sqlite3.OperationalError:
@@ -69,8 +99,10 @@ def collect(con, now=None):
         por_ref.setdefault(s["ref"], []).append(s)
     por_estado = {}
     tareas, cerradas, te_necesitan = [], [], []
+    sprints = calendario(tasks, now)
     for t in tasks:
         por_estado[t["status"]] = por_estado.get(t["status"], 0) + 1
+        t["sprint"] = filtro_sprint(t, sprints)
         t["sesiones"] = por_ref.get(t["ref"], [])
         t["partes"] = partes_por_ref.get(t["ref"], [])
         t["proyectos"] = sorted({t["project"]} | {x["project"] for x in t["sesiones"] + t["partes"]}
@@ -95,7 +127,15 @@ def collect(con, now=None):
     tareas.sort(key=lambda t: ORDEN.get(t["status"], 99))
     cerradas.sort(key=lambda t: t["actividad"], reverse=True)
     return {"tareas": tareas, "cerradas": cerradas, "sin_tarea": sin_tarea[:30],
-            "te_necesitan": te_necesitan, "por_estado": por_estado}
+            "te_necesitan": te_necesitan, "por_estado": por_estado, "sprints": sprints}
+
+
+def opciones_sprint(data):
+    cal = data["sprints"]
+    actual = f"actual ({esc(cal[-1]['nombre'])})" if cal else "actual"
+    anteriores = "".join(f"<option value='{esc(s['id'])}'>{esc(s['nombre'])}</option>"
+                         for s in reversed(cal[:-1]))
+    return f"<option value='actual'>{actual}</option>{anteriores}<option value='todos'>todos</option>"
 
 
 def _marcas_html(t):
@@ -144,7 +184,7 @@ def _fila_tarea(t, now):
     sesiones = ("".join(_sesion_html(s, now) for s in t["sesiones"])
                 or "<span class='evdetail'>sin sesión abierta</span>")
     return (f"<tr data-projects='{esc(','.join(t['proyectos']))}' "
-            f"data-status='{esc(t['status'])}'>"
+            f"data-status='{esc(t['status'])}' data-sprint='{esc(t['sprint'])}'>"
             f"<td><strong class='ref'>{esc(t['ref'])}</strong>"
             f"<div class='evdetail'>{esc(t['title'])}</div></td>"
             f"<td>{_estados_html(t, pide)}</td>"

@@ -614,6 +614,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <select id="fproj"><option value="">todos</option>__PROJOPTS__</select>
     </label>
     <label><input type="checkbox" id="fopen"> solo abiertos</label>
+    <label>Sprint <select id="fsprint">__SPRINTOPTS__</select></label>
     <span class="fcount" id="fcount"></span>
   </div>
 
@@ -657,7 +658,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 (function(){
   var tabs=[].slice.call(document.querySelectorAll('nav.tabs button'));
   var q=document.getElementById('fq'), proj=document.getElementById('fproj'),
-      open=document.getElementById('fopen'), count=document.getElementById('fcount');
+      open=document.getElementById('fopen'), count=document.getElementById('fcount'),
+      sprint=document.getElementById('fsprint');
   var current='tareas', estado='';
   var chips=[].slice.call(document.querySelectorAll('.statusbar [data-estado]'));
 
@@ -668,21 +670,25 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     tabs.forEach(function(b){ b.setAttribute('aria-selected', b.dataset.tab===tab); });
     document.querySelectorAll('.pane').forEach(function(p){ p.hidden = p.id!=='p-'+tab; });
     open.parentNode.hidden = (tab!=='req');
+    sprint.parentNode.hidden = (tab!=='tareas');
     location.hash = tab;
     apply();
   }
 
   function apply(){
     var text=q.value.trim().toLowerCase(), p=proj.value, o=open.checked && current==='req',
-        e=current==='tareas' ? estado : null;
+        e=current==='tareas' ? estado : null,
+        sp=current==='tareas' && sprint.value!=='todos' ? sprint.value : null;
     var items=pane().querySelectorAll('[data-projects]');
     var shown=0, total=0;
     chips.forEach(function(c){ c.setAttribute('aria-pressed', c.dataset.estado===estado); });
     items.forEach(function(el){
-      var ps=(el.dataset.projects||'').split(','), st=el.dataset.status;
+      var ps=(el.dataset.projects||'').split(','), st=el.dataset.status,
+          sps=el.dataset.sprint;
       var archivada = e==='' && st==='cerrado';
       var hide = archivada
               || (e && st && st!==e)
+              || (sp && sps!==undefined && sps.split(' ').indexOf(sp)<0)
               || (p && ps.indexOf(p)<0)
               || (o && st!=='abierto')
               || (text && el.textContent.toLowerCase().indexOf(text)<0);
@@ -698,11 +704,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       pane().appendChild(d);
     }
     try{ localStorage.setItem('nexusFilter',
-           JSON.stringify({q:q.value,p:p,o:open.checked,e:estado})); }catch(err){}
+           JSON.stringify({q:q.value,p:p,o:open.checked,e:estado,s:sprint.value})); }catch(err){}
   }
 
   tabs.forEach(function(b){ b.addEventListener('click',function(){ show(b.dataset.tab); }); });
-  [q,proj,open].forEach(function(el){ el.addEventListener('input',apply); });
+  [q,proj,open,sprint].forEach(function(el){ el.addEventListener('input',apply); });
   chips.forEach(function(c){ c.addEventListener('click',function(){
     estado = estado===c.dataset.estado ? '' : c.dataset.estado; apply();
   }); });
@@ -710,8 +716,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   try{
     var s=JSON.parse(localStorage.getItem('nexusFilter')||'{}');
     if(s.q){ q.value=s.q; } if(s.p){ proj.value=s.p; } if(s.o){ open.checked=true; }
-    if(s.e){ estado=s.e; }
+    if(s.e){ estado=s.e; } if(s.s){ sprint.value=s.s; }
   }catch(err){}
+  if(!sprint.value){ sprint.value='actual'; }
   show((location.hash||'#tareas').slice(1));
 })();
 (function(){
@@ -768,6 +775,7 @@ def render_html():
             .replace("__SNAPSHOT__", datetime.now().strftime("%Y-%m-%d %H:%M"))
             .replace("__METRICS__", render_metrics(data["metrics"]))
             .replace("__PROJOPTS__", opts)
+            .replace("__SPRINTOPTS__", nxtareas.opciones_sprint(data["tablero"]))
             .replace("__TASKCOUNT__", str(data["metrics"]["tareas"]))
             .replace("__TAREAS__", nxtareas.render(data["tablero"]))
             .replace("__PENDCOUNT__", str(data["metrics"]["pendientes"]))
