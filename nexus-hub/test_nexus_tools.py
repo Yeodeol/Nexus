@@ -297,6 +297,19 @@ class TasksTestCase(unittest.TestCase):
         refs = {t["ref"]: t for t in json.loads(server.task_list(project="beta"))["tareas"]}
         self.assertEqual([p["status"] for p in refs["RC-1"]["partes"]], ["uat"])
 
+    def test_bloqueado_por_dependencia_es_una_espera_y_frena_a_la_tarea(self):
+        server.task_upsert("RC-1", project="alpha", status="desarrollo")
+        self.assertIn("actualizada", server.task_upsert(
+            "RC-1", status="bloqueado_dependencia", note="esperando el OK de legal"))
+        traza = json.loads(server.task_trace("RC-1"))["traza"]
+        self.assertIn(("estado", "desarrollo -> bloqueado_dependencia"),
+                      [(e["kind"], e["text"]) for e in traza])
+        self.assertEqual(json.loads(server.task_list())["por_estado"]["bloqueado_dependencia"], 1)
+        server.task_upsert("RC-1", status="qa", calidad="7,0")
+        server.task_upsert("RC-1", parte="beta", status="bloqueado_dependencia")
+        self.assertIn("beta esta en bloqueado_dependencia",
+                      server.task_upsert("RC-1", status="uat"))
+
     def test_migra_los_estados_viejos(self):
         with server.db() as conn:
             conn.execute("INSERT INTO tasks(ref, status) VALUES ('RC-1', 'listo_dev'), "

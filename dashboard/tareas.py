@@ -6,7 +6,8 @@ import sqlite3
 from datetime import datetime
 
 ESTADOS = (("entrada", "Entrada"), ("desarrollo", "Desarrollo"),
-           ("pendiente_negocio", "Pendiente negocio"), ("qa", "QA"), ("uat", "UAT"),
+           ("pendiente_negocio", "Pendiente negocio"),
+           ("bloqueado_dependencia", "Bloqueado por dependencia"), ("qa", "QA"), ("uat", "UAT"),
            ("documentar", "Documentar"), ("listo_prod", "Listo para prod"), ("cerrado", "Cerrado"))
 ORDEN = {k: i for i, (k, _) in enumerate(ESTADOS)}
 ETIQUETA = dict(ESTADOS)

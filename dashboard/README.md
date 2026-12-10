@@ -8,8 +8,9 @@ Panel web que lee la base compartida del hub (`~/.claude-projects-hub/hub.db`) e
 - 🗂️ **Tareas** (pestaña por defecto, `#tareas`) — tablero en vivo desde `tasks` y
   `task_sessions`:
   - **Te necesitan:** tareas con `needs_user` y sesiones esperando permiso o respuesta.
-  - **Tareas:** conteo por etapa (`entrada → desarrollo → pendiente_negocio → qa → uat →
-    documentar → listo_prod → cerrado`). Cada chip de etapa filtra la tabla: un clic deja
+  - **Tareas:** conteo por etapa (`entrada → desarrollo → pendiente_negocio → bloqueado_dependencia →
+    qa → uat → documentar → listo_prod → cerrado`). Las dos esperas externas (negocio y
+    dependencia) van en rojo. Cada chip de etapa filtra la tabla: un clic deja
     solo esa etapa y otro lo quita. Las cerradas solo se ven con el chip **Cerrado**. Por tarea, sus marcas (nota de calidad y en qué
     etapa se revisó, avisos por Slack o correo, etapas con horas anotadas), la etapa y las
     marcas de cada parte si la tarea cruza proyectos, y cada sesión con

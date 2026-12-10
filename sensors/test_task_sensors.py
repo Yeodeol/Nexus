@@ -128,13 +128,15 @@ class TaskWatchTestCase(SensorTestCase):
         self.evento("RC-1", "nota", "paso hecho")
         self.evento("RC-1", "estado", "entrada -> desarrollo")
         self.evento("RC-1", "te_necesita", "credencial del ambiente dev")
-        self.evento("RC-1", "estado", "desarrollo -> qa")
+        self.evento("RC-1", "estado", "desarrollo -> bloqueado_dependencia")
+        self.evento("RC-1", "estado", "bloqueado_dependencia -> qa")
         self.evento("RC-1", "estado", "beta: qa -> uat")
         self.evento("RC-1", "jira", "jira: In Progress -> In Review")
         avisos, nueva = tw.novedades(self.conn, marca)
         self.assertEqual([(a["kind"], a["text"]) for a in avisos],
                          [("te_necesita", "credencial del ambiente dev"),
-                          ("estado", "desarrollo -> qa"), ("estado", "beta: qa -> uat"),
+                          ("estado", "desarrollo -> bloqueado_dependencia"),
+                          ("estado", "bloqueado_dependencia -> qa"), ("estado", "beta: qa -> uat"),
                           ("jira", "jira: In Progress -> In Review")])
         self.assertEqual(avisos[0]["title"], "informe")
         self.assertEqual(tw.novedades(self.conn, nueva)[0], [])
