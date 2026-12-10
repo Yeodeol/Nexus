@@ -57,14 +57,22 @@ def calendario(tasks, now):
     return sorted(vistos.values(), key=lambda s: s["inicio"])
 
 
-def filtro_sprint(t, cal):
-    actual = cal[-1] if cal else None
+def _id(sprint):
+    return (sprint or {}).get("id")
+
+
+def _sprint_de(t, cal):
     sprint = _sprint_jira(t)
-    if sprint is None and t["status"] == "cerrado":
-        previos = [s for s in cal if s["inicio"] <= (t["updated_at"] or "")]
-        sprint = previos[-1] if previos else None
+    if sprint or t["status"] != "cerrado":
+        return sprint
+    previos = [s for s in cal if s["inicio"] <= (t["updated_at"] or "")]
+    return previos[-1] if previos else None
+
+
+def filtro_sprint(t, cal):
+    sprint = _sprint_de(t, cal)
     marcas = {str(sprint["id"])} if sprint else set()
-    if t["status"] != "cerrado" or (sprint or {}).get("id") == (actual or {}).get("id"):
+    if t["status"] != "cerrado" or _id(sprint) == _id(cal[-1] if cal else None):
         marcas.add("actual")
     return " ".join(sorted(marcas))
 
