@@ -150,13 +150,17 @@ class TareasTestCase(unittest.TestCase):
                           "NX-4": "actual"})
         self.assertEqual(tareas.opciones_sprint(data),
                          "<option value='actual'>actual (Sprint 94)</option>"
-                         "<option value='405'>Sprint 93</option><option value='todos'>todos</option>")
+                         "<option value='405'>Sprint 93</option>"
+                         "<option value='todos'>todos</option>")
+        self.assertIn("aria-pressed='false'>Cerrado 6</button><label class='sprint'>Sprint "
+                      "<select id='fsprint'><option value='actual'>", tareas.render(data, AHORA))
 
     def test_sin_sprints_todo_queda_en_el_actual(self):
         self.assertEqual({t["sprint"] for t in self.data["tareas"] + self.data["cerradas"]},
                          {"actual"})
         self.assertEqual(tareas.opciones_sprint(self.data),
-                         "<option value='actual'>actual</option><option value='todos'>todos</option>")
+                         "<option value='actual'>actual</option>"
+                         "<option value='todos'>todos</option>")
 
 
 if __name__ == "__main__":

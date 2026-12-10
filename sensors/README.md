@@ -31,7 +31,11 @@ cambia la etapa del tablero ni se deduce de ella: el panel los muestra lado a la
 
 El sprint sale de `customfield_10021`. Si la tarjeta pasó por varios, vale el que no está
 cerrado o, si no, el último que empezó; las fechas quedan en hora local. Un cambio de sprint
-actualiza la foto sin dejar evento.
+actualiza la foto sin dejar evento. A las tareas ya cerradas en el tablero (que no se siguen)
+`completar_sprints` les lee el sprint una sola vez.
+
+Después de mergear un cambio de `jira_watch.py`, reiniciar el `--wait` de la sesión líder: un
+proceso viejo sigue escribiendo la foto con el formato anterior.
 
 ## task_watch.py
 

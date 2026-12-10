@@ -176,9 +176,11 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   - Sin columna ni tabla: el calendario son los sprints ya empezados que aparecen en las
     fotos, y el actual es el último. Se descartó la API agile del board: basta una tarjeta
     asignada por sprint.
-  - Tarea sin sprint de Jira (NX, slack-*, tarjeta cerrada antes de NX-008): cerrada, va al
-    último sprint que empezó antes de su `updated_at`; abierta, al actual. Lo cerrado antes del
-    primer sprint conocido solo sale con `todos`.
+  - `seguir_cambios` no lee las cerradas: `completar_sprints` les lee el sprint una sola vez
+    (la clave `sprint` en la foto, aunque sea `null`, marca que ya se leyó), sin eventos.
+  - Tarea sin sprint de Jira (NX, slack-*, tarjeta fuera de sprint): cerrada, va al último
+    sprint que empezó antes de su `updated_at`; abierta, al actual. Lo cerrado antes del primer
+    sprint conocido solo sale con `todos`.
   - Toda tarea abierta aparece en el actual, aunque Jira la deje en un sprint cerrado (RC-4176
     y RC-4177, en UAT desde el Sprint 93). Si se cierra así, queda en el sprint de Jira.
 - **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
@@ -287,7 +289,8 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   "Te necesitan" ni "Sesiones sin tarea". Se descartó ponerlo en el hash: el hash ya lleva
   la pestaña y el filtro de texto tampoco va ahí. Una etapa nueva solo se agrega a `ESTADOS`
   (`tareas.py`) y a su color en el CSS: chip y filtro salen solos (NX-007).
-- **Filtro por sprint (NX-008):** selector al final de los filtros, solo en Tareas:
+- **Filtro por sprint (NX-008):** selector en la sección Tareas, a la derecha de los chips de
+  etapa (pedido del usuario: junto a las tareas, no en la barra general). Opciones:
   `actual (Sprint N)` por defecto, sprints anteriores y `todos`. `tareas.filtro_sprint` marca
   cada fila con `data-sprint` (`"<id> actual"`) y el JS solo compara. Va en `localStorage` con
   los demás; si el guardado ya no existe, vuelve a `actual`. Las cerradas siguen pidiendo el
@@ -368,6 +371,12 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 - **Tarjetas resueltas en el sensor de Jira:** `statusCategory != Done` no bastaba: en el
   proyecto de mesa de ayuda "Resuelto" y "Cerrado" no son categoría Done. El JQL por defecto
   suma `resolution = Unresolved`.
+- **Sprints que desaparecían del `hub.db` (NX-008):** tras el merge, el selector solo mostraba
+  "actual" y "todos". Causa: el `jira_watch --wait` de la líder, lanzado antes del merge, seguía
+  con la `foto()` vieja en memoria; cada 5 min la veía distinta de la nueva y la reescribía sin
+  `sprint`, sin eventos. Solución: después de mergear un cambio de `jira_watch` (o de algo que
+  importe), reiniciar el `--wait` de la líder. La pasada horaria del listener no tiene el
+  problema: es un proceso nuevo cada vez.
 - **Test bloqueado en Windows:** `with sqlite3.connect(...)` solo hace commit, no cierra; el
   archivo temporal queda tomado y el cleanup falla. En tests usar `contextlib.closing`.
 

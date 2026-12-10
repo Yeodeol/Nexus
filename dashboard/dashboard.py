@@ -444,10 +444,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .filters{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;
        background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
        padding:.55rem .8rem;margin:.9rem 0 1rem;font-size:13px;color:var(--text2);}
-  .filters input[type=search],.filters select{font:inherit;background:var(--surface2);
+  .filters input[type=search],.filters select,.statusbar select{font:inherit;background:var(--surface2);
        color:var(--text);border:1px solid var(--border2);border-radius:7px;padding:4px 8px;}
   .filters input[type=search]{flex:1;min-width:180px;}
-  .filters input[type=search]:focus,.filters select:focus{outline:2px solid var(--orange);
+  .filters input[type=search]:focus,.filters select:focus,.statusbar select:focus{outline:2px solid var(--orange);
        outline-offset:-1px;}
   .filters label{display:flex;align-items:center;gap:5px;white-space:nowrap;}
   .filters label[hidden]{display:none;}
@@ -566,6 +566,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   :where(.statusbar button){background:none;font-family:inherit;cursor:pointer;}
   .statusbar .chip[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px;}
   .statusbar:has([aria-pressed=true]) .chip[aria-pressed=false]{opacity:.45;}
+  .statusbar .sprint{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:13px;
+       color:var(--text2);}
   .sesline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:2px 0;}
   .t-entrada,.ss-abierta{color:var(--info);border-color:var(--info);}
   .mk-jira{color:var(--text2);border-style:dashed;margin-left:4px;}
@@ -614,7 +616,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <select id="fproj"><option value="">todos</option>__PROJOPTS__</select>
     </label>
     <label><input type="checkbox" id="fopen"> solo abiertos</label>
-    <label>Sprint <select id="fsprint">__SPRINTOPTS__</select></label>
     <span class="fcount" id="fcount"></span>
   </div>
 
@@ -670,7 +671,6 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     tabs.forEach(function(b){ b.setAttribute('aria-selected', b.dataset.tab===tab); });
     document.querySelectorAll('.pane').forEach(function(p){ p.hidden = p.id!=='p-'+tab; });
     open.parentNode.hidden = (tab!=='req');
-    sprint.parentNode.hidden = (tab!=='tareas');
     location.hash = tab;
     apply();
   }
@@ -775,7 +775,6 @@ def render_html():
             .replace("__SNAPSHOT__", datetime.now().strftime("%Y-%m-%d %H:%M"))
             .replace("__METRICS__", render_metrics(data["metrics"]))
             .replace("__PROJOPTS__", opts)
-            .replace("__SPRINTOPTS__", nxtareas.opciones_sprint(data["tablero"]))
             .replace("__TASKCOUNT__", str(data["metrics"]["tareas"]))
             .replace("__TAREAS__", nxtareas.render(data["tablero"]))
             .replace("__PENDCOUNT__", str(data["metrics"]["pendientes"]))

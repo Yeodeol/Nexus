@@ -154,6 +154,10 @@ def _registrar(conn, tarea, checks, textos, aviso):
         tt.event(conn, ref, "te_necesita", aviso, "")
 
 
+def _es_jira(ref):
+    return bool(JIRA_REF.fullmatch(ref)) and not ref.startswith(f"{tt.LOCAL_PREFIX}-")
+
+
 def seguir_cambios(conn, issues, leer_issue, autor_de, yo, dry_run=False):
     tt.ensure_schema(conn)
     asignadas = {i["key"].upper(): i for i in issues}
@@ -162,7 +166,7 @@ def seguir_cambios(conn, issues, leer_issue, autor_de, yo, dry_run=False):
                           "WHERE status<>'cerrado'").fetchall()
     for tarea in tareas:
         ref = tarea["ref"]
-        if not JIRA_REF.fullmatch(ref) or ref.startswith(f"{tt.LOCAL_PREFIX}-"):
+        if not _es_jira(ref):
             continue
         issue = asignadas.get(ref) or leer_issue(ref)
         if issue is None:
@@ -182,6 +186,24 @@ def seguir_cambios(conn, issues, leer_issue, autor_de, yo, dry_run=False):
     return cambios
 
 
+def completar_sprints(conn, leer_issue, dry_run=False):
+    tt.ensure_schema(conn)
+    completadas = []
+    for tarea in conn.execute("SELECT ref, checks FROM tasks WHERE status='cerrado'").fetchall():
+        checks = json.loads(tarea["checks"] or "{}")
+        jira = checks.get("jira") or {}
+        if not _es_jira(tarea["ref"]) or "sprint" in jira:
+            continue
+        fields = (leer_issue(tarea["ref"]) or {}).get("fields") or {}
+        checks["jira"] = {**jira, "sprint": sprint_vigente(fields.get(SPRINT_FIELD))}
+        completadas.append(tarea["ref"])
+        if not dry_run:
+            conn.execute("UPDATE tasks SET checks=? WHERE ref=?",
+                         (json.dumps(checks, ensure_ascii=False), tarea["ref"]))
+    conn.commit()
+    return completadas
+
+
 def run_once(cfg, dry_run=False):
     issues = search(cfg)
     yo = _get(cfg, "rest/api/3/myself").get("accountId", "")
@@ -189,6 +211,7 @@ def run_once(cfg, dry_run=False):
         nuevas = sync(conn, issues, dry_run)
         cambios = seguir_cambios(conn, issues, lambda key: get_issue(cfg, key),
                                  lambda key, campo: autor_del_cambio(cfg, key, campo), yo, dry_run)
+        completar_sprints(conn, lambda key: get_issue(cfg, key), dry_run)
     return {"nuevas": nuevas, "cambios": cambios}
 
 

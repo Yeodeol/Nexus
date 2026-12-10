@@ -137,6 +137,34 @@ class JiraCambiosTestCase(SensorTestCase):
         self.assertEqual((self.sprint()["id"], self.sprint()["inicio"]), (407, ""))
         self.assertEqual(self.eventos(), [])
 
+    def test_completa_una_vez_el_sprint_de_las_cerradas_sin_avisar(self):
+        s94 = {"id": 406, "name": "Sprint 94", "state": "active",
+               "startDate": "2026-11-30T16:48:28.669Z", "endDate": "2026-12-14T03:00:00.000Z"}
+        self.conn.execute("UPDATE tasks SET checks=? WHERE ref='RC-2'",
+                          (json.dumps({"jira": {"status": "Entregado", "asignada": "Yo"}}),))
+        self.conn.execute("INSERT INTO tasks(ref, status) VALUES ('RC-3', 'cerrado'), "
+                          "('NX-002', 'cerrado')")
+        card = tarjeta("RC-2", "Otro estado")
+        card["fields"][jw.SPRINT_FIELD] = [s94]
+        leidas = []
+
+        def leer(key):
+            leidas.append(key)
+            return {"RC-2": card}.get(key)
+        self.assertEqual(jw.completar_sprints(self.conn, leer, dry_run=True), ["RC-2", "RC-3"])
+        self.assertNotIn("sprint", self.jira("RC-2"))
+        self.assertEqual(jw.completar_sprints(self.conn, leer), ["RC-2", "RC-3"])
+        rc2 = self.jira("RC-2")
+        self.assertEqual((rc2["status"], rc2["sprint"]["nombre"]), ("Entregado", "Sprint 94"))
+        self.assertEqual(self.jira("RC-3"), {"sprint": None})
+        self.assertEqual(jw.completar_sprints(self.conn, leer), [])
+        self.assertEqual(leidas, ["RC-2", "RC-3", "RC-2", "RC-3"])
+        self.assertEqual(self.conn.execute("SELECT count(*) FROM task_events").fetchone()[0], 0)
+
+    def jira(self, ref):
+        checks = self.conn.execute("SELECT checks FROM tasks WHERE ref=?", (ref,)).fetchone()[0]
+        return json.loads(checks or "{}").get("jira")
+
     def sprint(self):
         checks = self.conn.execute("SELECT checks FROM tasks WHERE ref='RC-1'").fetchone()[0]
         return json.loads(checks)["jira"]["sprint"]
