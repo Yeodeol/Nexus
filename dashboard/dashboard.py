@@ -562,12 +562,12 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .noresult{font-size:13px;color:var(--text3);padding:.6rem 0;}
 
   .ref{white-space:nowrap;}
-  .statusbar{display:flex;gap:6px;flex-wrap:wrap;margin:.2rem 0 .7rem;}
+  .statusbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:.2rem 0 .7rem;}
   :where(.statusbar button){background:none;font-family:inherit;cursor:pointer;}
   .statusbar .chip[aria-pressed=true]{outline:2px solid currentColor;outline-offset:1px;}
   .statusbar:has([aria-pressed=true]) .chip[aria-pressed=false]{opacity:.45;}
-  .statusbar .sprint{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:13px;
-       color:var(--text2);}
+  .statusbar select{margin-left:auto;font-size:11px;font-weight:600;border-radius:20px;
+       padding:1px 6px;}
   .sesline{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12.5px;margin:2px 0;}
   .t-entrada,.ss-abierta{color:var(--info);border-color:var(--info);}
   .mk-jira{color:var(--text2);border-style:dashed;margin-left:4px;}
