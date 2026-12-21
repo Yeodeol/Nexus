@@ -26,6 +26,7 @@ STATE = Path.home() / ".claude" / "nexus_slack_watch_state.json"
 CREDS = Path.home() / ".claude" / "slack-user-creds.json"
 API = "https://slack.com/api/"
 MAX_CONSECUTIVE_ERRORS = 10
+VENTANA_HILOS = 48 * 3600
 
 
 def token():
@@ -72,7 +73,19 @@ def msg_out(m):
              for f in m.get("files", []) if f.get("id")]
     if files:
         out["files"] = files
+    if m.get("thread_ts", m["ts"]) != m["ts"]:
+        out["thread_ts"] = m["thread_ts"]
     return out
+
+
+def respuestas_en_hilos(ch, historial, wm):
+    """Respuestas de los hilos con actividad posterior al watermark. El historial no las trae."""
+    nuevas = []
+    for padre in historial:
+        if float(padre.get("latest_reply", 0)) > float(wm):
+            r = call("conversations.replies", {"channel": ch, "ts": padre["ts"], "oldest": wm, "limit": 50})
+            nuevas += [m for m in r.get("messages", []) if m["ts"] != padre["ts"]]
+    return nuevas
 
 
 def check(cfg, state):
@@ -85,8 +98,9 @@ def check(cfg, state):
         if wm is None:
             state[ch] = f"{time.time():.6f}"
             continue
-        out = call("conversations.history", {"channel": ch, "oldest": wm, "limit": 20})
-        msgs = inbound(out.get("messages", []), wm, cfg.get("self_user_id", ""))
+        desde = min(float(wm), time.time() - VENTANA_HILOS)
+        historial = call("conversations.history", {"channel": ch, "oldest": f"{desde:.6f}", "limit": 100}).get("messages", [])
+        msgs = inbound(historial + respuestas_en_hilos(ch, historial, wm), wm, cfg.get("self_user_id", ""))
         if msgs:
             state[ch] = msgs[-1]["ts"]
             hits.append({
