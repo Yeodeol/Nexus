@@ -111,6 +111,8 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   el `slack-user-creds.json` de hoy solo guarda `user_token`: hay que reponer `client_id` y
   `client_secret` (Basic Information → App Credentials) para poder correr `--auth-url`.
   **Adjuntar archivos (2026-10-15):** `slack_send.py <canal> "msg" --attach <ruta>` (repetible) sube con `files.getUploadURLExternal` + `files.completeUploadExternal` (el `files.upload` viejo está deprecado) y el texto va como `initial_comment`. Requiere `files:write` en `SCOPES` y re-auth; el token del 15-10 tampoco tenía `files:read`, así que la re-auth del 09-01 nunca se hizo. Tests: `python -m unittest test_slack_send`.
+  **Respuestas en hilos (2026-12-21):** `conversations.history` no trae las respuestas dentro de un hilo y la líder no se enteró de una respuesta de Manuela en su hilo. Ahora el historial cubre las últimas 48 h y cada hilo con `latest_reply` posterior al watermark se lee con `conversations.replies`;
+  el payload trae `thread_ts` para responder en el mismo hilo. Las respuestas con "enviar también al canal" (`thread_broadcast`) se siguen descartando, como antes.
 - **Trazabilidad por requerimiento: derivada, sin tabla nueva (2026-09-11):** el trabajo cruza
   proyectos (A → B → A → C) y se perdía de vista.
   Se descartó crear una tabla de tareas: obliga a que cada sesión la alimente y dejaría fuera
