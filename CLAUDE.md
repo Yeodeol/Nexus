@@ -399,6 +399,20 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   `main`; el merge lo hace el responsable (sin auto-merge).
 - **Sin dependencias externas** donde se pueda (stdlib).
 
+### Tareas internas (NX)
+
+`NX-xxx` es una tarea interna del equipo de desarrollo (un fix, una revisión o una mejora) sin tarjeta en Jira. Igual que un requerimiento, deja su detalle en la bitácora y una fila acá, en el mismo PR del cambio.
+
+| Tarea | De qué trata | Por qué se hizo | Estado | Detalle |
+|---|---|---|---|---|
+| NX-003 | Filtro por etapa en la pestaña Tareas | Ver solo las tareas de una etapa | En main (08-12) | §3, "Filtro por etapa" |
+| NX-004 | `task_list` se caía con una tarea sin proyecto ni sesión | Error al listar las tareas | En main (08-12) | §4 |
+| NX-005 | Limpieza diaria de Docker y de las bases de prueba | El disco se llenaba con réplicas del CI | En main (08-12) | §2, "Limpieza diaria" |
+| NX-007 | Etapa "bloqueado por dependencia" | No había dónde dejar lo que espera a un tercero | En main (10-12) | §2, "Etapas internas" |
+| NX-008 | Filtro por sprint | Lo cerrado se acumulaba en la vista normal | En main (10-12) | §2 y §3 |
+| NX-028 | El vigía de Slack despierta con respuestas en hilos | No avisó de una respuesta dentro de un hilo | En main (21-12) | §2, "Respuestas en hilos" |
+| NX-035 | Este índice | Los commits citan claves NX y no había dónde leer qué eran | En el PR que lo agrega | Esta sección |
+
 ## 6. Pendientes
 
 - **Notificación cuando el listener actúa** (auto-responde una consulta, deja un borrador de
