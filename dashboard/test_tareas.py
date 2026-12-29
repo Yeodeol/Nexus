@@ -135,6 +135,7 @@ class TareasTestCase(unittest.TestCase):
         con.execute("ALTER TABLE tasks ADD COLUMN checks TEXT DEFAULT '{}'")
         filas = [("RC-10", "uat", s93, iso(hours=1)), ("RC-11", "cerrado", s94, iso(days=3)),
                  ("RC-12", "cerrado", s93, iso(days=1)), ("RC-13", "entrada", s95, iso(days=1)),
+                 ("RC-14", "desarrollo", s95, iso(days=1)),
                  ("NX-1", "cerrado", None, "2026-11-20T10:00:00"),
                  ("NX-2", "cerrado", None, "2026-12-01T10:00:00"),
                  ("NX-3", "cerrado", None, "2026-11-01T10:00:00"),
@@ -146,8 +147,8 @@ class TareasTestCase(unittest.TestCase):
         sprint = {t["ref"]: t["sprint"] for t in data["tareas"] + data["cerradas"]}
         self.assertEqual({r: sprint[r] for r, *_ in filas},
                          {"RC-10": "405 actual", "RC-11": "406 actual", "RC-12": "405",
-                          "RC-13": "407 actual", "NX-1": "405", "NX-2": "406 actual", "NX-3": "",
-                          "NX-4": "actual"})
+                          "RC-13": "407", "RC-14": "407 actual", "NX-1": "405",
+                          "NX-2": "406 actual", "NX-3": "", "NX-4": "actual"})
         self.assertEqual(tareas.opciones_sprint(data),
                          "<option value='actual'>Sprint 94 (actual)</option>"
                          "<option value='405'>Sprint 93</option>"
