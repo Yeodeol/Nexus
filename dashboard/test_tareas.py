@@ -69,7 +69,7 @@ class TareasTestCase(unittest.TestCase):
         self.assertEqual([t["ref"] for t in data["tareas"]], ["RC-1", "RC-4", "RC-6", "RC-5", "RC-3"])
         out = tareas.render(data, AHORA)
         self.assertIn("data-estado='bloqueado_dependencia' aria-pressed='false'>"
-                      "Bloqueado por dependencia 1</button>", out)
+                      "Bloqueado por dependencia <span>1</span></button>", out)
         self.assertIn("data-status='bloqueado_dependencia' data-sprint='actual'><td>"
                       "<strong class='ref'>RC-5", out)
 
@@ -153,7 +153,7 @@ class TareasTestCase(unittest.TestCase):
                          "<option value='actual'>Sprint 94 (actual)</option>"
                          "<option value='405'>Sprint 93</option>"
                          "<option value='todos'>todos los sprints</option>")
-        self.assertIn("aria-pressed='false'>Cerrado 6</button><select id='fsprint' "
+        self.assertIn("aria-pressed='false'>Cerrado <span>6</span></button><select id='fsprint' "
                       "aria-label='Sprint'><option value='actual'>", tareas.render(data, AHORA))
 
     def test_sin_sprints_todo_queda_en_el_actual(self):

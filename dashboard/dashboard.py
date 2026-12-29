@@ -680,25 +680,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         e=current==='tareas' ? estado : null,
         sp=current==='tareas' && sprint.value!=='todos' ? sprint.value : null;
     var items=pane().querySelectorAll('[data-projects]');
-    var shown=0, total=0;
+    var candidatos=0, visibles=0, shown=0, total=0, porEstado={};
     chips.forEach(function(c){ c.setAttribute('aria-pressed', c.dataset.estado===estado); });
     items.forEach(function(el){
       var ps=(el.dataset.projects||'').split(','), st=el.dataset.status,
           sps=el.dataset.sprint;
-      var archivada = e==='' && st==='cerrado';
-      var hide = archivada
-              || (e && st && st!==e)
-              || (sp && sps!==undefined && sps.split(' ').indexOf(sp)<0)
+      var archivada = e!==null && e!=='cerrado' && st==='cerrado';
+      var fuera = (sp && sps!==undefined && sps.split(' ').indexOf(sp)<0)
               || (p && ps.indexOf(p)<0)
               || (o && st!=='abierto')
               || (text && el.textContent.toLowerCase().indexOf(text)<0);
+      var hide = archivada || (e && st && st!==e) || fuera;
       el.hidden = hide;
+      if(!archivada){ candidatos++; }
+      if(!hide){ visibles++; }
+      if(current==='tareas' && !st){ return; }
+      if(!fuera){ porEstado[st]=(porEstado[st]||0)+1; }
       if(!archivada){ total++; }
       if(!hide){ shown++; }
     });
+    if(current==='tareas'){ chips.forEach(function(c){
+      c.querySelector('span').textContent = porEstado[c.dataset.estado]||0;
+    }); }
     count.textContent = total ? shown+' de '+total : '';
     pane().querySelectorAll('.noresult').forEach(function(n){ n.remove(); });
-    if(total && !shown){
+    if(candidatos && !visibles){
       var d=document.createElement('p');
       d.className='noresult'; d.textContent='Nada coincide con el filtro.';
       pane().appendChild(d);

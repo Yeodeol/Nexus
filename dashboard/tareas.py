@@ -225,7 +225,7 @@ def render(data, now=None):
         necesitan = "<p class='empty'>Nada esperando por ti.</p>"
 
     chips = "".join(f"<button type='button' class='chip t-{k}' data-estado='{k}' "
-                    f"aria-pressed='false'>{esc(v)} {data['por_estado'].get(k, 0)}</button>"
+                    f"aria-pressed='false'>{esc(v)} <span>{data['por_estado'].get(k, 0)}</span></button>"
                     for k, v in ESTADOS)
     chips += f"<select id='fsprint' aria-label='Sprint'>{opciones_sprint(data)}</select>"
     tabla = _tabla_tareas(data, now)
