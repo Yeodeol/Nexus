@@ -69,10 +69,15 @@ def _sprint_de(t, cal):
     return previos[-1] if previos else None
 
 
+def _para_despues(t, sprint):
+    return t["status"] == "entrada" and (sprint or {}).get("estado") == "future"
+
+
 def filtro_sprint(t, cal):
     sprint = _sprint_de(t, cal)
     marcas = {str(sprint["id"])} if sprint else set()
-    if t["status"] != "cerrado" or _id(sprint) == _id(cal[-1] if cal else None):
+    abierta = t["status"] != "cerrado" and not _para_despues(t, sprint)
+    if abierta or _id(sprint) == _id(cal[-1] if cal else None):
         marcas.add("actual")
     return " ".join(sorted(marcas))
 

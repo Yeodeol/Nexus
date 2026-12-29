@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import limpieza as lz  # noqa: E402
 
-AHORA = datetime(2026, 12, 8, 12)
+AHORA = datetime.now()
 VIEJA = AHORA - timedelta(days=20)
 ANONIMO = "a1" * 32
 CFG = {"limpieza_volumenes_anonimos": False, "limpieza_vhdx_max_gb": 40,
@@ -132,7 +132,8 @@ class DiariaTestCase(unittest.TestCase):
         self.assertEqual(manana, ["Docker: apagado.", "Disco: ok."])
         self.assertEqual(lz.LOG_PATH.read_text(encoding="utf-8").count("\n"), 5)
         with closing(self.conn.execute("SELECT status, attempts FROM auto_runs "
-                                       "WHERE item_type='limpieza-docker' AND item_id=20261208")) as cur:
+                                       "WHERE item_type='limpieza-docker' AND item_id=?",
+                                       (int(f"{AHORA:%Y%m%d}"),))) as cur:
             self.assertEqual(cur.fetchall(), [("done", 2)])
 
 
