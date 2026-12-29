@@ -188,7 +188,7 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
   - **Excepción (2026-12-29):** una tarjeta en `entrada` cuyo sprint de Jira es futuro
     ("Priorizar") sale solo con `todos`. RC-4634 y RC-4635 aparecían en el actual porque el
     sensor importa todo lo asignado. Pasa sola al actual cuando su sprint parte (la foto se
-    actualiza cada hora) o si alguien empieza a trabajarla. Los chips siguen contando el total.
+    actualiza cada hora) o si alguien empieza a trabajarla.
 - **Etapas internas del tablero (2026-12-07):** reemplazan a `en_desarrollo / listo_dev /
   en_uat`. Etapas: `entrada → desarrollo → pendiente_negocio → qa → uat → documentar →
   listo_prod → cerrado`. Las cuatro que existen en el Jira del equipo (desarrollo, pendiente
@@ -389,6 +389,10 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 - **`test_limpieza` en rojo desde el 2026-12-09:** la fecha de referencia estaba fija en el
   08-12 y `borrar_replicas` usa la hora real, así que la réplica "reciente" del test ya tenía
   más de 6 h. La limpieza estaba bien. Solución: `AHORA = datetime.now()` en el test.
+- **El chip decía "Entrada 4" y se veían 2 (2026-12-29):** el número lo ponía el servidor con el
+  total y no miraba los filtros. Ahora el JS lo recalcula con sprint, proyecto y texto: cada chip
+  dice cuántas filas deja al apretarlo. El "X de Y" de esa pestaña cuenta solo tareas (antes
+  sumaba "Te necesitan" y las sesiones sueltas) y las cerradas solo con su chip.
 - **Test bloqueado en Windows:** `with sqlite3.connect(...)` solo hace commit, no cierra; el
   archivo temporal queda tomado y el cleanup falla. En tests usar `contextlib.closing`.
 
@@ -416,7 +420,7 @@ Memoria operativa del repo. Para la narrativa completa ver [README](README.md) y
 | NX-004 | `task_list` se caía con una tarea sin proyecto ni sesión | Error al listar las tareas | En main (08-12) | §4 |
 | NX-005 | Limpieza diaria de Docker y de las bases de prueba | El disco se llenaba con réplicas del CI | En main (08-12) | §2, "Limpieza diaria" |
 | NX-007 | Etapa "bloqueado por dependencia" | No había dónde dejar lo que espera a un tercero | En main (10-12) | §2, "Etapas internas" |
-| NX-008 | Filtro por sprint. Ajuste del 29-12: lo que Jira tiene en un sprint futuro no sale en el actual | Lo cerrado se acumulaba en la vista normal; después, tarjetas de "Priorizar" salían como del sprint | En main (10-12); el ajuste, en el PR que lo agrega | §2 y §3 |
+| NX-008 | Filtro por sprint. Ajuste del 29-12: lo que Jira tiene en un sprint futuro no sale en el actual | Lo cerrado se acumulaba en la vista normal; después, tarjetas de "Priorizar" salían como del sprint, y los contadores no seguían el filtro | En main (10-12 y 29-12); los contadores, en el PR que los agrega | §2 y §3 |
 | NX-028 | El vigía de Slack despierta con respuestas en hilos | No avisó de una respuesta dentro de un hilo | En main (21-12) | §2, "Respuestas en hilos" |
 | NX-035 | Este índice | Los commits citan claves NX y no había dónde leer qué eran | En el PR que lo agrega | Esta sección |
 
